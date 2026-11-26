@@ -1,0 +1,56 @@
+﻿/* Styles used only by the examination pages. Shared list/detail/form styles live in components.css. */
+
+.exam-title-cell__desc {
+    display: -webkit-box;
+    -webkit-line-clamp: 1;
+    line-clamp: 1;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    max-width: 360px;
+}
+
+.schedule-cell {
+    display: flex;
+    flex-direction: column;
+    white-space: nowrap;
+}
+
+@media (max-width: 767.98px) {
+    .exam-title-cell__desc {
+        max-width: none;
+    }
+
+    .schedule-cell {
+        white-space: normal;
+        align-items: flex-end;
+    }
+}
+
+.part-editor {
+    padding: 16px;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-card);
+    background: var(--color-surface);
+}
+
+.part-editor__legend {
+    float: none;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    width: 100%;
+    margin-bottom: 12px;
+    font-size: 16px;
+    font-weight: 600;
+    color: var(--color-navy);
+}
+
+/* Result of an eligibility run (Staff eligibility card) */
+.eligibility-result {
+    padding: 16px;
+    background: var(--color-bg);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-control);
+}

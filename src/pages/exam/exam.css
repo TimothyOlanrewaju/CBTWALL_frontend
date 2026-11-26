@@ -1,0 +1,552 @@
+/* Exam layout: no sidebar, no general navigation, no decoration. 16px minimum text. */
+
+.exam-shell {
+    min-height: 100vh;
+    background: var(--color-bg);
+    font-family: var(--font-sans);
+    font-size: 16px;
+}
+
+/* ---------- Header (sticky: timer and save status always visible) ---------- */
+.exam-header {
+    position: sticky;
+    top: 0;
+    z-index: 1020;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px 24px;
+    padding: 12px 24px;
+    background: var(--color-surface);
+    border-bottom: 1px solid var(--color-border);
+}
+
+.exam-header__id {
+    flex: 1 1 240px;
+    min-width: 0;
+}
+
+.exam-header__title {
+    margin: 0;
+    font-size: 20px;
+    font-weight: 800;
+    color: var(--color-navy);
+}
+
+.exam-header__sub {
+    margin: 0;
+    font-size: 15px;
+    color: var(--color-text);
+}
+
+.exam-header__actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+}
+
+/* ---------- Timer ---------- */
+.exam-timer {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 14px;
+    border: 2px solid var(--color-navy);
+    border-radius: var(--radius-control);
+    background: var(--color-surface);
+    color: var(--color-navy);
+}
+
+.exam-timer__icon {
+    font-size: 22px;
+}
+
+.exam-timer__label {
+    font-size: 14px;
+    font-weight: 600;
+}
+
+.exam-timer__value {
+    font-size: 26px;
+    font-weight: 800;
+    line-height: 1.1;
+    font-variant-numeric: tabular-nums;
+}
+
+.exam-timer__secondary {
+    font-size: 14px;
+}
+
+/* Low time: amber fill with dark text, plus the "Time is running out" text. */
+.exam-timer--low {
+    border-color: var(--color-warning);
+    background: var(--color-warning);
+    color: var(--color-text);
+}
+
+.exam-timer__flag {
+    font-weight: 700;
+}
+
+/* ---------- Save status ---------- */
+.save-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 12px;
+    border-radius: 999px;
+    border: 1px solid var(--color-border);
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--color-text);
+    background: var(--color-surface);
+}
+
+.save-status--ok svg {
+    color: var(--color-success);
+}
+
+.save-status--busy svg {
+    color: var(--color-primary);
+}
+
+.save-status--warn {
+    border-color: var(--color-warning);
+    background: var(--color-warning);
+}
+
+.spin {
+    animation: exam-spin 1s linear infinite;
+}
+
+@keyframes exam-spin {
+    to {
+        transform: rotate(360deg);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .spin {
+        animation: none;
+    }
+}
+
+/* ---------- Banners ---------- */
+.exam-banner {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 24px;
+    font-weight: 600;
+    color: var(--color-text);
+}
+
+.exam-banner--offline {
+    background: var(--color-warning);
+}
+
+.exam-banner--online {
+    background: var(--color-surface);
+    border-bottom: 2px solid var(--color-success);
+}
+
+/* ---------- Body ---------- */
+.exam-body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 300px;
+    gap: 24px;
+    max-width: 1280px;
+    margin: 0 auto;
+    padding: 24px;
+}
+
+.exam-body--single {
+    grid-template-columns: minmax(0, 860px);
+    justify-content: center;
+}
+
+.exam-main {
+    min-width: 0;
+}
+
+.exam-partbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 16px;
+}
+
+.exam-partbar__label {
+    color: var(--color-text-muted);
+}
+
+.exam-partbar__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+/* ---------- Question ---------- */
+.question-card {
+    padding: 24px;
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-card);
+}
+
+.question-card__meta {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 12px;
+    font-size: 15px;
+    color: var(--color-text);
+}
+
+.question-card__count {
+    font-weight: 700;
+    color: var(--color-navy);
+}
+
+.question-card__text {
+    margin: 0 0 20px;
+    font-size: 19px;
+    line-height: 1.6;
+    color: var(--color-text);
+    white-space: pre-line;
+}
+
+.answer-options {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.answer-option {
+    position: relative;
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 14px 16px;
+    border: 2px solid var(--color-border);
+    border-radius: var(--radius-control);
+    background: var(--color-surface);
+    cursor: pointer;
+}
+
+.answer-option:hover {
+    border-color: var(--color-primary);
+}
+
+.answer-option__input {
+    position: absolute;
+    opacity: 0;
+    width: 1px;
+    height: 1px;
+}
+
+.answer-option:has(.answer-option__input:focus-visible) {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 2px;
+}
+
+.answer-option:has(.answer-option__input:disabled) {
+    cursor: progress;
+}
+
+.answer-option__letter {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    width: 32px;
+    height: 32px;
+    border: 2px solid var(--color-navy);
+    border-radius: 50%;
+    font-weight: 700;
+    color: var(--color-navy);
+}
+
+.answer-option__text {
+    flex: 1;
+    padding-top: 3px;
+    color: var(--color-text);
+}
+
+/* Selected (awaiting confirmation): primary border, outlined letter. */
+.answer-option--selected {
+    border-color: var(--color-primary);
+}
+
+/* Saved (confirmed by the backend): filled letter plus a check icon. */
+.answer-option--saved .answer-option__letter {
+    border-color: var(--color-primary);
+    background: var(--color-primary);
+    color: #fff;
+}
+
+.answer-option__check {
+    flex-shrink: 0;
+    margin-top: 6px;
+    font-size: 20px;
+    color: var(--color-primary);
+}
+
+.answer-status {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 14px 0 0;
+    font-weight: 600;
+    color: var(--color-text);
+}
+
+.answer-status--ok svg {
+    color: var(--color-success);
+}
+
+.answer-status--busy svg {
+    color: var(--color-primary);
+}
+
+.answer-status--warn {
+    padding: 8px 12px;
+    border-radius: var(--radius-control);
+    background: var(--color-warning);
+}
+
+.exam-pager {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    margin-top: 16px;
+}
+
+/* ---------- Question navigator ---------- */
+.exam-aside {
+    position: sticky;
+    top: 110px;
+    align-self: start;
+    padding: 20px;
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-card);
+}
+
+.question-nav__summary {
+    margin: 0 0 12px;
+    font-weight: 700;
+    color: var(--color-navy);
+}
+
+.question-nav__grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(44px, 1fr));
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.qnav-btn {
+    position: relative;
+    width: 100%;
+    height: 44px;
+    border: 2px solid var(--color-border);
+    border-radius: var(--radius-control);
+    background: var(--color-surface);
+    font-weight: 700;
+    color: var(--color-text);
+}
+
+.qnav-btn--answered {
+    border-color: var(--color-primary);
+    background: var(--color-primary);
+    color: #fff;
+}
+
+.qnav-btn--failed {
+    border-color: var(--color-warning);
+    background: var(--color-warning);
+    color: var(--color-text);
+}
+
+.qnav-btn--current {
+    outline: 3px solid var(--color-navy);
+    outline-offset: 2px;
+}
+
+.qnav-btn__icon {
+    position: absolute;
+    top: 2px;
+    right: 3px;
+    font-size: 11px;
+}
+
+.question-nav__legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 16px;
+    margin: 16px 0 0;
+    padding: 0;
+    list-style: none;
+    font-size: 14px;
+    color: var(--color-text);
+}
+
+.question-nav__legend li {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.qnav-key {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 18px;
+    height: 18px;
+    border: 2px solid var(--color-border);
+    border-radius: 4px;
+    font-size: 11px;
+}
+
+.qnav-key--answered {
+    border-color: var(--color-primary);
+    background: var(--color-primary);
+    color: #fff;
+}
+
+.qnav-key--current {
+    outline: 2px solid var(--color-navy);
+    outline-offset: 1px;
+}
+
+/* ---------- Part selector ---------- */
+.part-list {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.part-list__item {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px 16px;
+    padding: 16px;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-card);
+}
+
+.part-list__item--done {
+    background: var(--color-bg);
+}
+
+.part-list__body {
+    flex: 1 1 220px;
+}
+
+.part-list__state {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-weight: 600;
+    color: var(--color-text);
+}
+
+/* ---------- Finished ---------- */
+.exam-finished {
+    max-width: 560px;
+    margin: 64px auto;
+    padding: 32px 24px;
+    text-align: center;
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-card);
+}
+
+.exam-finished__icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 64px;
+    height: 64px;
+    margin-bottom: 12px;
+    border-radius: 50%;
+    background: var(--color-bg);
+    font-size: 32px;
+    color: var(--color-navy);
+}
+
+.exam-finished__icon--ok {
+    color: var(--color-success);
+}
+
+.exam-finished__title {
+    font-size: 26px;
+    font-weight: 800;
+}
+
+/* ---------- Small screens: bottom sheet for the question grid ---------- */
+.exam-sheet {
+    position: fixed;
+    inset: 0;
+    z-index: 1050;
+    display: flex;
+    align-items: flex-end;
+    background: rgba(20, 36, 58, 0.5);
+}
+
+.exam-sheet__panel {
+    width: 100%;
+    max-height: 75vh;
+    overflow-y: auto;
+    padding: 16px;
+    background: var(--color-surface);
+    border-radius: var(--radius-modal) var(--radius-modal) 0 0;
+}
+
+.exam-sheet__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 12px;
+}
+
+@media (max-width: 991.98px) {
+    .exam-body {
+        grid-template-columns: minmax(0, 1fr);
+        padding: 16px;
+    }
+
+    .exam-header {
+        padding: 10px 16px;
+    }
+
+    .exam-banner {
+        padding: 10px 16px;
+    }
+}
+
+@media (max-width: 575.98px) {
+    .question-card {
+        padding: 16px;
+    }
+
+    .exam-timer__value {
+        font-size: 22px;
+    }
+
+    .exam-header__actions {
+        width: 100%;
+        justify-content: space-between;
+    }
+}

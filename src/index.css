@@ -1,0 +1,172 @@
+
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+
+/* =========================================
+   CBTWALL DESIGN SYSTEM
+========================================= */
+
+:root {
+    /* Brand Colors */
+    --cbt-primary: #2457D6;
+    --cbt-primary-dark: #1D46B0;
+    --cbt-navy: #14243A;
+    --cbt-navy-light: #1D304A;
+    --cbt-sky: #38BDF8;
+
+    /* Backgrounds */
+    --cbt-body-bg: #F4F7FB;
+    --cbt-card-bg: #FFFFFF;
+
+    /* Typography */
+    --cbt-text: #263445;
+    --cbt-text-muted: #64748B;
+    --cbt-heading: #14243A;
+
+    /* Borders */
+    --cbt-border: #E2E8F0;
+
+    /* Semantic Colors */
+    --cbt-success: #198754;
+    --cbt-warning: #F0AD4E;
+    --cbt-danger: #DC3545;
+    --cbt-info: #38BDF8;
+
+    /* Layout */
+    --cbt-sidebar-width: 260px;
+    --cbt-sidebar-collapsed-width: 76px;
+    --cbt-topbar-height: 72px;
+
+    /* Radius */
+    --cbt-radius-sm: 8px;
+    --cbt-radius: 12px;
+    --cbt-radius-lg: 16px;
+
+    /* Shadows */
+    --cbt-shadow-sm: 0 2px 8px rgba(20, 36, 58, 0.04);
+    --cbt-shadow: 0 4px 16px rgba(20, 36, 58, 0.06);
+
+    /* CLAUDE.md token names (aliases of the values above) */
+    --color-navy: var(--cbt-navy);
+    --color-primary: var(--cbt-primary);
+    --color-accent: var(--cbt-sky);
+    --color-bg: var(--cbt-body-bg);
+    --color-surface: var(--cbt-card-bg);
+    --color-text: var(--cbt-text);
+    --color-text-muted: var(--cbt-text-muted);
+    --color-success: var(--cbt-success);
+    --color-warning: var(--cbt-warning);
+    --color-danger: var(--cbt-danger);
+    --color-border: var(--cbt-border);
+
+    --radius-card: var(--cbt-radius);
+    --radius-control: var(--cbt-radius-sm);
+    --radius-modal: 14px;
+    --sidebar-width: var(--cbt-sidebar-width);
+    --sidebar-collapsed: var(--cbt-sidebar-collapsed-width);
+    --topbar-height: var(--cbt-topbar-height);
+    --card-padding: 20px;
+
+    --font-sans: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+@media (min-width: 1200px) {
+    :root {
+        --card-padding: 24px;
+    }
+}
+
+/* Visible focus ring for keyboard users */
+:focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 2px;
+}
+
+.visually-hidden-focusable:focus {
+    outline-offset: 2px;
+}
+
+/* =========================================
+   GLOBAL RESET
+========================================= */
+
+* {
+    box-sizing: border-box;
+}
+
+html {
+    scroll-behavior: smooth;
+}
+
+body {
+    margin: 0;
+    padding: 0;
+    font-family: 'Inter', sans-serif;
+    font-size: 14px;
+    font-weight: 400;
+    line-height: 1.6;
+    color: var(--cbt-text);
+    background-color: var(--cbt-body-bg);
+}
+
+button,
+input,
+select,
+textarea {
+    font-family: inherit;
+}
+
+button {
+    cursor: pointer;
+}
+
+a {
+    text-decoration: none;
+    color: inherit;
+}
+
+/* =========================================
+   TYPOGRAPHY
+========================================= */
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+    color: var(--cbt-heading);
+    font-weight: 600;
+    line-height: 1.3;
+}
+
+p {
+    color: var(--cbt-text-muted);
+}
+
+/* =========================================
+   GLOBAL UTILITIES
+========================================= */
+
+.text-primary-custom {
+    color: var(--cbt-primary) !important;
+}
+
+.text-muted-custom {
+    color: var(--cbt-text-muted) !important;
+}
+
+.bg-primary-custom {
+    background-color: var(--cbt-primary) !important;
+}
+
+.bg-navy {
+    background-color: var(--cbt-navy) !important;
+}
+
+.border-custom {
+    border-color: var(--cbt-border) !important;
+}
+
+.rounded-custom {
+    border-radius: var(--cbt-radius) !important;
+}

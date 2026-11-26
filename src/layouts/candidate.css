@@ -1,0 +1,176 @@
+.candidate-shell {
+    min-height: 100vh;
+    background: var(--color-bg);
+    font-family: var(--font-sans);
+}
+
+.candidate-header {
+    background: var(--color-surface);
+    border-bottom: 1px solid var(--color-border);
+}
+
+.candidate-header__inner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 16px 24px;
+    max-width: 1200px;
+    min-height: var(--topbar-height);
+    margin: 0 auto;
+    padding: 12px 16px;
+}
+
+.candidate-brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 20px;
+    font-weight: 800;
+    color: var(--color-navy);
+}
+
+.candidate-brand span:last-child {
+    color: var(--color-primary);
+}
+
+.candidate-brand__logo {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    border-radius: var(--radius-control);
+    background: var(--color-primary);
+    color: #fff;
+    font-size: 18px;
+}
+
+.candidate-nav a {
+    padding: 8px 4px;
+    border-bottom: 3px solid transparent;
+    font-weight: 600;
+    color: var(--color-text);
+}
+
+.candidate-nav a.active {
+    border-bottom-color: var(--color-primary);
+    color: var(--color-primary);
+}
+
+.candidate-user {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-left: auto;
+}
+
+.candidate-user__name {
+    font-weight: 600;
+    color: var(--color-navy);
+}
+
+.candidate-main {
+    max-width: 1200px;
+    margin: 0 auto;
+    padding: 24px 16px 48px;
+}
+
+/* ---------- Registration cards ---------- */
+.exam-cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+    gap: 16px;
+}
+
+@media (max-width: 400px) {
+    .exam-cards {
+        grid-template-columns: 1fr;
+    }
+}
+
+.exam-card {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: var(--card-padding);
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-card);
+    box-shadow: var(--cbt-shadow-sm);
+}
+
+.exam-card--active {
+    border: 2px solid var(--color-primary);
+}
+
+.exam-card__title {
+    margin: 0;
+    font-size: 18px;
+    font-weight: 700;
+}
+
+.exam-card__meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 16px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    font-size: 14px;
+    color: var(--color-text);
+}
+
+.exam-card__meta li {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.exam-card__badges {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.exam-card__note {
+    margin: 0;
+    font-size: 14px;
+    color: var(--color-text);
+}
+
+.exam-card__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: auto;
+}
+
+/* ---------- Instructions ---------- */
+.rules-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.rules-list li {
+    display: flex;
+    gap: 10px;
+    font-size: 15px;
+    color: var(--color-text);
+}
+
+.rules-list svg {
+    flex-shrink: 0;
+    margin-top: 4px;
+    color: var(--color-primary);
+}
+
+.start-panel {
+    padding: var(--card-padding);
+    background: var(--color-surface);
+    border: 2px solid var(--color-primary);
+    border-radius: var(--radius-card);
+}
