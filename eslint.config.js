@@ -17,5 +17,9 @@ export default defineConfig([
       globals: globals.browser,
       parserOptions: { ecmaFeatures: { jsx: true } },
     },
+    rules: {
+      // Pages export withInstitution(Page): a higher-order component, safe for fast refresh.
+      'react-refresh/only-export-components': ['error', { allowConstantExport: true, extraHOCs: ['withInstitution'] }],
+    },
   },
 ])

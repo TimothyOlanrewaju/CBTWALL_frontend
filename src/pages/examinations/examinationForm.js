@@ -1,7 +1,7 @@
-// Form helpers for examinations and parts. Client-side checks mirror the
-// backend model/serializer rules for faster feedback; the backend remains the
-// authority and its errors are always shown.
-import { EXAM_DEFAULTS, PART_DEFAULTS } from '../../constants/examinations';
+// Form helpers for examinations, parts and classes. Client-side checks mirror
+// the backend model/serializer rules for faster feedback; the backend remains
+// the authority and its errors are always shown.
+import { EXAM_DEFAULTS, MIN_VIOLATIONS, PART_DEFAULTS } from '../../constants/examinations';
 import { isoToLocalInput, localInputToIso } from '../../utils/format';
 
 const isBlank = (v) => v === '' || v == null;
@@ -12,57 +12,48 @@ const isDecimal = (v) => /^\d+(\.\d{1,2})?$/.test(String(v).trim());
 
 export function examToFormValues(exam) {
     if (!exam) return { ...EXAM_DEFAULTS };
+    const text = (v) => (v != null ? String(v) : '');
     return {
         title: exam.title ?? '',
-        institution: exam.institution ?? '',
-        year: exam.year != null ? String(exam.year) : '',
+        year: text(exam.year),
         description: exam.description ?? '',
         status: exam.status ?? EXAM_DEFAULTS.status,
+        exam_type: exam.exam_type ?? EXAM_DEFAULTS.exam_type,
+        candidate_category: exam.candidate_category ?? EXAM_DEFAULTS.candidate_category,
         scheduled_start: isoToLocalInput(exam.scheduled_start),
         scheduled_end: isoToLocalInput(exam.scheduled_end),
-        duration_minutes: exam.duration_minutes != null ? String(exam.duration_minutes) : '',
-        max_attempts: exam.max_attempts != null ? String(exam.max_attempts) : '',
-        pass_mark: exam.pass_mark != null ? String(exam.pass_mark) : '',
-        navigation_mode: exam.navigation_mode ?? EXAM_DEFAULTS.navigation_mode,
+        duration_minutes: text(exam.duration_minutes),
+        max_attempts: text(exam.max_attempts),
+        pass_mark: text(exam.pass_mark),
         question_selection_mode: exam.question_selection_mode ?? EXAM_DEFAULTS.question_selection_mode,
+        max_violations: text(exam.max_violations),
     };
 }
 
-// Same text the backend returns for a duplicate title.
-export const DUPLICATE_TITLE_MESSAGE = 'This title has already been used. Please choose another title.';
-
-const normaliseTitle = (title) => String(title ?? '').trim().toLowerCase();
-
-/** Lower-cased titles of existing examinations, optionally excluding one (when editing). */
-export function takenTitleSet(exams, excludeId) {
-    return new Set((exams ?? []).filter((e) => e.id !== excludeId).map((e) => normaliseTitle(e.title)));
-}
-
-export function isTitleTaken(title, takenTitles) {
-    const key = normaliseTitle(title);
-    return Boolean(key) && Boolean(takenTitles?.has(key));
-}
-
-/** takenTitles: Set from takenTitleSet(); the backend re-checks on save. */
-export function validateExam(values, { takenTitles } = {}) {
+export function validateExam(values) {
     const errors = {};
     if (!values.title.trim()) errors.title = 'Enter the examination title.';
     else if (values.title.trim().length > 200) errors.title = 'Title must be 200 characters or fewer.';
-    else if (isTitleTaken(values.title, takenTitles)) errors.title = DUPLICATE_TITLE_MESSAGE;
-
-    if (!values.institution) errors.institution = 'Select the institution.';
 
     if (isBlank(values.year)) errors.year = 'Enter the examination year.';
     else if (!isWholeNumber(values.year)) errors.year = 'Year must be a whole number.';
 
-    if (isBlank(values.duration_minutes)) errors.duration_minutes = 'Enter the attempt duration.';
+    // Mirrors Examination.clean(): a promotion examination is for staff only.
+    if (values.exam_type === 'PROMOTION' && values.candidate_category !== 'STAFF') {
+        errors.candidate_category = 'A promotion examination is for staff only.';
+    }
+
+    if (isBlank(values.duration_minutes)) errors.duration_minutes = 'Enter the examination duration.';
     else if (!isWholeNumber(values.duration_minutes) || Number(values.duration_minutes) < 1)
         errors.duration_minutes = 'Duration must be a whole number of at least 1 minute.';
 
-    // PositiveSmallIntegerField, min 1
     if (isBlank(values.max_attempts)) errors.max_attempts = 'Enter the maximum number of attempts.';
     else if (!isWholeNumber(values.max_attempts) || Number(values.max_attempts) < 1 || Number(values.max_attempts) > 32767)
         errors.max_attempts = 'Maximum attempts must be a whole number of at least 1.';
+
+    if (isBlank(values.max_violations)) errors.max_violations = 'Enter the violation limit.';
+    else if (!isWholeNumber(values.max_violations) || Number(values.max_violations) < MIN_VIOLATIONS)
+        errors.max_violations = `The violation limit must be a whole number of at least ${MIN_VIOLATIONS}.`;
 
     if (isBlank(values.pass_mark)) errors.pass_mark = 'Enter the pass mark.';
     else if (!isDecimal(values.pass_mark) || Number(values.pass_mark) > 100)
@@ -79,16 +70,17 @@ export function validateExam(values, { takenTitles } = {}) {
 export function examToPayload(values) {
     return {
         title: values.title.trim(),
-        institution: values.institution,
         year: Number(values.year),
         description: values.description.trim(),
         status: values.status,
+        exam_type: values.exam_type,
+        candidate_category: values.candidate_category,
         scheduled_start: localInputToIso(values.scheduled_start),
         scheduled_end: localInputToIso(values.scheduled_end),
         duration_minutes: Number(values.duration_minutes),
         max_attempts: Number(values.max_attempts),
+        max_violations: Number(values.max_violations),
         pass_mark: String(values.pass_mark).trim(),
-        navigation_mode: values.navigation_mode,
         question_selection_mode: values.question_selection_mode,
     };
 }
@@ -104,7 +96,6 @@ export function partToFormValues(part) {
         name: part.name ?? '',
         description: part.description ?? '',
         order: part.order != null ? String(part.order) : '',
-        duration_minutes: part.duration_minutes != null ? String(part.duration_minutes) : '',
         question_count: part.question_count != null ? String(part.question_count) : '0',
         marks_per_question: part.marks_per_question != null ? String(part.marks_per_question) : '',
         is_required: Boolean(part.is_required),
@@ -122,10 +113,6 @@ export function validatePart(values, { orderRequired = false } = {}) {
         if (orderRequired) errors.order = 'Enter the display order.';
     } else if (!isWholeNumber(values.order) || Number(values.order) < 1) {
         errors.order = 'Order must be a whole number of at least 1.';
-    }
-
-    if (!isBlank(values.duration_minutes) && (!isWholeNumber(values.duration_minutes) || Number(values.duration_minutes) < 1)) {
-        errors.duration_minutes = 'Time limit must be a whole number of at least 1 minute, or left blank.';
     }
 
     if (isBlank(values.question_count) || !isWholeNumber(values.question_count)) {
@@ -158,7 +145,6 @@ export function partToPayload(values) {
     const payload = {
         name: values.name.trim(),
         description: values.description.trim(),
-        duration_minutes: isBlank(values.duration_minutes) ? null : Number(values.duration_minutes),
         question_count: Number(values.question_count),
         marks_per_question: String(values.marks_per_question).trim(),
         is_required: values.is_required,
@@ -170,23 +156,72 @@ export function partToPayload(values) {
 }
 
 /**
- * Split a DRF `parts` error into a general message and per-row errors.
- * It is either a list of strings (list-level) or a list of objects (per item).
+ * Split a DRF list error (`parts` or `classes`) into a general message and
+ * per-row errors. It is a list of strings (list-level), a list of objects
+ * (per item), or an object keyed by row index.
  */
-export function splitPartsError(partsError, count) {
+export function splitListError(listError, count) {
     const rowErrors = Array.from({ length: count }, () => ({}));
     let general = '';
-    if (Array.isArray(partsError)) {
-        partsError.forEach((item, index) => {
-            if (typeof item === 'string') general = general ? `${general} ${item}` : item;
+    const addGeneral = (text) => {
+        general = general ? `${general} ${text}` : text;
+    };
+    if (Array.isArray(listError)) {
+        listError.forEach((item, index) => {
+            if (typeof item === 'string') addGeneral(item);
             else if (item && typeof item === 'object' && index < count) rowErrors[index] = item;
         });
-    } else if (partsError && typeof partsError === 'object') {
-        // DRF may key list errors by index for nested serializers.
-        Object.entries(partsError).forEach(([key, value]) => {
+    } else if (listError && typeof listError === 'object') {
+        Object.entries(listError).forEach(([key, value]) => {
             const index = Number(key);
-            if (Number.isInteger(index) && index < count) rowErrors[index] = value;
+            if (Number.isInteger(index) && index < count) {
+                // Class errors arrive as { index: { field: [...] } } or { index: { non_field_errors: [...] } }.
+                rowErrors[index] = value;
+            } else if (Array.isArray(value)) {
+                value.forEach((v) => typeof v === 'string' && addGeneral(v));
+            }
         });
     }
     return { general, rowErrors };
 }
+
+// ---------- Classes (grade) and streams (profession) ----------
+
+export function newClassValues() {
+    return { grade_structure_code: '', from_level: '', to_level: '', profession_code: '', specialty_code: '', pass_mark: '' };
+}
+
+/** kind: 'GRADE' (promotion examinations) or 'PROFESSION'. */
+export function validateClass(values, kind) {
+    const errors = {};
+    if (kind === 'GRADE') {
+        if (!values.grade_structure_code) errors.grade_structure_code = 'Choose the salary structure.';
+        if (isBlank(values.from_level)) errors.from_level = 'Choose the current level.';
+        if (isBlank(values.to_level)) errors.to_level = 'Choose the level promoted to.';
+        if (!errors.from_level && !errors.to_level && Number(values.to_level) <= Number(values.from_level)) {
+            errors.to_level = 'The level promoted to must be higher than the current level.';
+        }
+    } else if (!values.profession_code) {
+        errors.profession_code = 'Choose the profession.';
+    }
+    if (!isBlank(values.pass_mark) && (!isDecimal(values.pass_mark) || Number(values.pass_mark) > 100)) {
+        errors.pass_mark = 'Pass mark must be between 0 and 100, or left blank to use the examination’s.';
+    }
+    return errors;
+}
+
+export function classToPayload(values, kind) {
+    const payload =
+        kind === 'GRADE'
+            ? {
+                  grade_structure_code: values.grade_structure_code,
+                  from_level: Number(values.from_level),
+                  to_level: Number(values.to_level),
+              }
+            : { profession_code: values.profession_code, specialty_code: values.specialty_code || null };
+    payload.pass_mark = isBlank(values.pass_mark) ? null : String(values.pass_mark).trim();
+    return payload;
+}
+
+/** The kind of class an examination type uses. */
+export const classKindFor = (examType) => (examType === 'PROMOTION' ? 'GRADE' : 'PROFESSION');

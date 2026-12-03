@@ -26,6 +26,10 @@ const VARIANTS = {
     STAFF_RESIGNED: { label: 'Resigned', variant: 'muted' },
     STAFF_TERMINATED: { label: 'Terminated', variant: 'danger' },
     STAFF_DECEASED: { label: 'Deceased', variant: 'muted' },
+    // Eligibility lists (list status, and an entry's final status)
+    AWAITING_APPROVAL: { label: 'Awaiting approval', variant: 'warning' },
+    EXCLUDED: { label: 'Excluded', variant: 'muted' },
+    OUT_OF_SCOPE: { label: 'Out of scope', variant: 'muted' },
     // Results
     PASS: { label: 'Passed', variant: 'success' },
     FAIL: { label: 'Failed', variant: 'danger' },
@@ -34,8 +38,8 @@ const VARIANTS = {
     IN_PROGRESS: { label: 'In progress', variant: 'primary' },
     COMPLETED: { label: 'Completed', variant: 'success' },
     SUBMITTED: { label: 'Submitted', variant: 'success' },
-    TERMINATED: { label: 'Terminated', variant: 'danger' },
-    EXPIRED: { label: 'Expired', variant: 'warning' },
+    TERMINATED: { label: 'Ended for violations', variant: 'danger' },
+    EXPIRED: { label: 'Time ran out', variant: 'warning' },
 };
 
 function StatusBadge({ status, label }) {

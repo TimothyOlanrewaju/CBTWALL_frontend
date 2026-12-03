@@ -16,7 +16,6 @@ export const REGISTRATION_STATUS = [
 export const REGISTRATION_SOURCE = [
     { value: 'ADMIN', label: 'Administrator' },
     { value: 'SELF', label: 'Self-registration' },
-    { value: 'STAFFWALL', label: 'Eligibility (StaffWall)' },
 ];
 
 export const ELIGIBILITY_DECISION = [

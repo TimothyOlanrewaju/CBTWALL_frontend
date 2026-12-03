@@ -11,7 +11,7 @@ import useToast from '../../components/toast/useToast';
 
 const letter = (index) => String.fromCharCode(65 + index);
 
-function OptionFormModal({ question, option, nextOrder, onClose, onSaved }) {
+function OptionFormModal({ slug, question, option, nextOrder, onClose, onSaved }) {
     const toast = useToast();
     const isEdit = Boolean(option);
     const [text, setText] = useState(option?.text ?? '');
@@ -30,8 +30,8 @@ function OptionFormModal({ question, option, nextOrder, onClose, onSaved }) {
         setSubmitting(true);
         setFormError(null);
         try {
-            if (isEdit) await updateOption(option.id, { text: text.trim(), is_correct: isCorrect });
-            else await createOption({ question: question.id, text: text.trim(), order: nextOrder, is_correct: isCorrect });
+            if (isEdit) await updateOption(slug, option.id, { text: text.trim(), is_correct: isCorrect });
+            else await createOption(slug, { question: question.id, text: text.trim(), order: nextOrder, is_correct: isCorrect });
             toast.success(isEdit ? 'Option updated.' : 'Option added.');
             onSaved();
         } catch (err) {
@@ -93,7 +93,7 @@ function OptionFormModal({ question, option, nextOrder, onClose, onSaved }) {
 }
 
 /** Answer options of a saved question: add, edit, mark correct, delete. */
-function OptionsCard({ question, onChanged }) {
+function OptionsCard({ slug, question, onChanged }) {
     const toast = useToast();
     const options = [...(question.options ?? [])].sort((a, b) => a.order - b.order);
     const nextOrder = options.reduce((max, o) => Math.max(max, o.order), 0) + 1;
@@ -105,7 +105,7 @@ function OptionsCard({ question, onChanged }) {
     const markCorrect = async (option) => {
         setBusyId(option.id);
         try {
-            await updateOption(option.id, { is_correct: true });
+            await updateOption(slug, option.id, { is_correct: true });
             toast.success(`Option ${letter(options.indexOf(option))} is now the correct answer.`);
             onChanged();
         } catch (err) {
@@ -118,7 +118,7 @@ function OptionsCard({ question, onChanged }) {
     const handleDelete = async () => {
         setBusyId(toDelete.id);
         try {
-            await deleteOption(toDelete.id);
+            await deleteOption(slug, toDelete.id);
             toast.success('Option deleted.');
             onChanged();
         } catch (err) {
@@ -205,6 +205,7 @@ function OptionsCard({ question, onChanged }) {
             {modal && (
                 <OptionFormModal
                     key={modal.key}
+                    slug={slug}
                     question={question}
                     option={modal.option}
                     nextOrder={nextOrder}

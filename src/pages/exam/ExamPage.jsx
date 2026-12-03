@@ -1,17 +1,28 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
-import { FiArrowLeft, FiArrowRight, FiFlag, FiGrid, FiLayers, FiSend, FiWifi, FiWifiOff, FiX } from 'react-icons/fi';
+import { Link, useLocation, useParams } from 'react-router-dom';
+import {
+    FiAlertTriangle,
+    FiArrowLeft,
+    FiArrowRight,
+    FiGrid,
+    FiMaximize,
+    FiSend,
+    FiShield,
+    FiWifi,
+    FiWifiOff,
+    FiX,
+} from 'react-icons/fi';
 
 import {
-    completePart,
-    getAttempt,
-    getPart,
-    listMyRegistrations,
+    flagQuestion,
+    getOutcome,
+    getPaper,
+    recordViolation,
     saveAnswer,
-    startPart,
     submitAttempt,
 } from '../../api/attempts';
 import { normalizeError } from '../../api/client';
+import { displayName } from '../../auth/access';
 import useAuth from '../../auth/useAuth';
 import ConfirmDialog from '../../components/ConfirmDialog';
 import ErrorState from '../../components/ErrorState';
@@ -22,13 +33,22 @@ import routePaths from '../../routes/routePaths';
 import { clearExamSession, readExamSession } from '../../utils/examSession';
 import ExamFinished from './ExamFinished';
 import ExamTimer from './ExamTimer';
-import { WARNING_MS, formatRemaining } from './examTime';
-import PartSelector from './PartSelector';
+import { WARNING_MS } from './examTime';
 import QuestionNavigator from './QuestionNavigator';
 import QuestionView from './QuestionView';
 import SaveStatus from './SaveStatus';
+import useExamIntegrity, { enterFullscreen, fullscreenSupported, isFullscreen, leaveFullscreen } from './useExamIntegrity';
 
 import './exam.css';
+
+// Codes meaning the attempt has ended on the server (time up, limit reached, submitted).
+const ENDED_CODES = new Set(['attempt_expired', 'attempt_not_active']);
+
+const LEAVE_TEXT = {
+    tab: 'You switched away from the examination tab.',
+    window: 'You left the examination window.',
+    fullscreen: 'You left full screen.',
+};
 
 function useOnlineStatus() {
     const [online, setOnline] = useState(() => navigator.onLine);
@@ -63,12 +83,55 @@ function ExamShell({ children }) {
     return <div className="exam-shell">{children}</div>;
 }
 
-function initialStates(answers) {
+/** The paper as one ordered list of questions, plus the part groups for navigation. */
+function flatten(paper) {
+    const questions = [];
+    const groups = [];
+    [...paper.parts]
+        .sort((a, b) => a.part_order - b.part_order)
+        .forEach((part) => {
+            const items = [];
+            [...part.answers]
+                .sort((a, b) => a.order - b.order)
+                .forEach((answer) => {
+                    const question = { ...answer, partId: part.part_id, partName: part.part_name };
+                    items.push({ question, index: questions.length });
+                    questions.push(question);
+                });
+            if (items.length) groups.push({ partId: part.part_id, partName: part.part_name, items });
+        });
+    return { questions, groups };
+}
+
+function initialStates(questions) {
     const states = {};
-    answers.forEach((a) => {
-        states[a.question_id] = { server: a.selected_option_id ?? null, pending: null, status: 'idle', message: null };
+    questions.forEach((q) => {
+        states[q.question_id] = {
+            server: q.selected_option_id ?? null,
+            pending: null,
+            status: 'idle',
+            message: null,
+            flagged: Boolean(q.is_flagged),
+            flagBusy: false,
+        };
     });
     return states;
+}
+
+/** Blocking overlay: full screen needed, or a violation warning. */
+function Overlay({ icon: Icon, tone = 'warn', title, children, action }) {
+    return (
+        <div className="exam-overlay" role="alertdialog" aria-modal="true" aria-labelledby="exam-overlay-title">
+            <div className={`exam-overlay__panel exam-overlay__panel--${tone}`}>
+                <Icon aria-hidden="true" className="exam-overlay__icon" />
+                <h2 id="exam-overlay-title" className="exam-overlay__title">
+                    {title}
+                </h2>
+                {children}
+                <div className="mt-3">{action}</div>
+            </div>
+        </div>
+    );
 }
 
 function ExamRunner({ attemptId, session, onRetry }) {
@@ -78,73 +141,76 @@ function ExamRunner({ attemptId, session, onRetry }) {
     const { now, sync } = useServerClock(1000);
     const { online, reconnected } = useOnlineStatus();
 
-    const [phase, setPhase] = useState('loading'); // loading | running | closed | error | finished
+    const [phase, setPhase] = useState('loading'); // loading | gate | running | finished | closed | error
     const [fatal, setFatal] = useState(null);
     const [outcome, setOutcome] = useState(null);
-    const [attempt, setAttempt] = useState(null);
-    const [registration, setRegistration] = useState(null);
-    const [part, setPart] = useState(null);
-    const [view, setView] = useState('selector'); // selector | part
+    const [meta, setMeta] = useState(null); // { examination_title, expires_at, attempt_number }
+    const [questions, setQuestions] = useState([]);
+    const [groups, setGroups] = useState([]);
     const [index, setIndex] = useState(0);
     const [answers, setAnswers] = useState({});
-    const [busyPartId, setBusyPartId] = useState(null);
-    const [confirm, setConfirm] = useState(null); // 'finishPart' | 'submit'
-    const [working, setWorking] = useState(false);
+    const [violations, setViolations] = useState({ count: 0, limit: 3 });
+    const [warning, setWarning] = useState(null); // { reason, pending, failed }
+    const [confirmSubmit, setConfirmSubmit] = useState(false);
+    const [submitting, setSubmitting] = useState(false);
     const [navOpen, setNavOpen] = useState(false);
 
-    const submittingRef = useRef(false);
-    const deadlineHandled = useRef({ overall: false, part: null });
+    const endingRef = useRef(false);
+    const pendingViolations = useRef(0);
     const retryRef = useRef(null);
 
-    // ---------- Server calls ----------
+    // ---------- Ending ----------
 
-    const fetchAttempt = useCallback(async () => {
-        const { data, serverTime } = await getAttempt(slug, attemptId, sessionKey);
-        sync(serverTime);
-        return data;
-    }, [slug, attemptId, sessionKey, sync]);
-
-    const fetchPart = useCallback(
-        async (partId) => {
-            const { data, serverTime } = await getPart(slug, attemptId, partId, sessionKey);
-            sync(serverTime);
-            return data;
+    const finish = useCallback(
+        (result) => {
+            endingRef.current = true;
+            clearExamSession(attemptId);
+            leaveFullscreen();
+            setWarning(null);
+            setConfirmSubmit(false);
+            setOutcome(result);
+            setPhase('finished');
         },
-        [slug, attemptId, sessionKey, sync],
+        [attemptId],
     );
 
-    /** Any failure that means the attempt can no longer be used. */
-    const fail = useCallback(
+    /** The server says the attempt has ended: fetch how it ended (grading it if time ran out). */
+    const endFromServer = useCallback(async () => {
+        if (endingRef.current) return;
+        endingRef.current = true;
+        try {
+            finish(await getOutcome(slug, attemptId));
+        } catch (err) {
+            clearExamSession(attemptId);
+            leaveFullscreen();
+            setFatal(normalizeError(err));
+            setPhase('closed');
+        }
+    }, [slug, attemptId, finish]);
+
+    /** Handle errors that mean the attempt cannot continue here. True if handled. */
+    const handleServerError = useCallback(
         (err) => {
             const normalized = normalizeError(err);
-            if (!err?.response) {
-                toast.error(normalized.message);
-                return;
+            if (ENDED_CODES.has(normalized.code)) {
+                endFromServer();
+                return true;
             }
-            setFatal(normalized);
-            setPhase(normalized.status >= 500 ? 'error' : 'closed');
+            if (normalized.code === 'invalid_session') {
+                endingRef.current = true;
+                clearExamSession(attemptId);
+                leaveFullscreen();
+                setFatal({
+                    message:
+                        'This examination was continued in another window or tab. It can be open in only one place at a time.',
+                });
+                setPhase('closed');
+                return true;
+            }
+            return false;
         },
-        [toast],
+        [attemptId, endFromServer],
     );
-
-    const refreshAttempt = useCallback(async () => {
-        try {
-            const data = await fetchAttempt();
-            setAttempt(data);
-            return data;
-        } catch (err) {
-            fail(err);
-            return null;
-        }
-    }, [fetchAttempt, fail]);
-
-    const showPart = useCallback((data) => {
-        setPart(data);
-        setAnswers(initialStates(data.answers));
-        const firstUnanswered = data.answers.findIndex((a) => a.selected_option_id == null);
-        setIndex(firstUnanswered >= 0 ? firstUnanswered : 0);
-        setView('part');
-    }, []);
 
     // ---------- Initial load ----------
 
@@ -152,19 +218,24 @@ function ExamRunner({ attemptId, session, onRetry }) {
         let cancelled = false;
         (async () => {
             try {
-                const [data, regs] = await Promise.all([fetchAttempt(), listMyRegistrations()]);
+                const { data, serverTime } = await getPaper(slug, attemptId, sessionKey);
                 if (cancelled) return;
-                setAttempt(data);
-                setRegistration(regs.data.find((r) => r.id === data.registration_id) ?? null);
-                const current = data.part_attempts.find((p) => p.status === 'IN_PROGRESS');
-                if (current) {
-                    const partData = await fetchPart(current.part_id);
-                    if (cancelled) return;
-                    if (partData.status === 'IN_PROGRESS') showPart(partData);
-                }
-                setPhase('running');
+                sync(serverTime);
+                const { questions: list, groups: grouped } = flatten(data);
+                setMeta({
+                    examination_title: data.examination_title,
+                    expires_at: data.expires_at,
+                    attempt_number: data.attempt_number,
+                });
+                setQuestions(list);
+                setGroups(grouped);
+                setAnswers(initialStates(list));
+                setViolations({ count: data.violation_count, limit: data.max_violations });
+                const firstUnanswered = list.findIndex((q) => q.selected_option_id == null);
+                setIndex(firstUnanswered >= 0 ? firstUnanswered : 0);
+                setPhase(fullscreenSupported() && !isFullscreen() ? 'gate' : 'running');
             } catch (err) {
-                if (cancelled) return;
+                if (cancelled || handleServerError(err)) return;
                 const normalized = normalizeError(err);
                 setFatal(normalized);
                 setPhase(err?.response && normalized.status < 500 ? 'closed' : 'error');
@@ -173,82 +244,77 @@ function ExamRunner({ attemptId, session, onRetry }) {
         return () => {
             cancelled = true;
         };
-    }, [fetchAttempt, fetchPart, showPart]);
+    }, [slug, attemptId, sessionKey, sync, handleServerError]);
 
-    // ---------- Parts ----------
+    // ---------- Violations: leaving the exam window ----------
 
-    const closePartView = useCallback(async () => {
-        setPart(null);
-        setView('selector');
-        setNavOpen(false);
-        await refreshAttempt();
-    }, [refreshAttempt]);
-
-    /** Re-check the open part with the server (e.g. its time limit passed). */
-    const syncPart = useCallback(async () => {
-        if (!part) return;
+    const sendViolation = useCallback(async () => {
         try {
-            const data = await fetchPart(part.part_id);
-            if (data.status !== 'IN_PROGRESS') {
-                toast.info(`The time for ${data.part_name} has ended. Your saved answers are kept.`);
-                await closePartView();
+            const result = await recordViolation(slug, attemptId, sessionKey);
+            if (result.ended) {
+                finish(result.outcome);
+                return true;
             }
+            setViolations({ count: result.violation_count, limit: result.max_violations });
+            return true;
         } catch (err) {
-            fail(err);
+            if (handleServerError(err)) return true;
+            return false;
         }
-    }, [part, fetchPart, closePartView, fail, toast]);
+    }, [slug, attemptId, sessionKey, finish, handleServerError]);
 
-    const openPart = async (partAttempt) => {
-        setBusyPartId(partAttempt.part_id);
-        try {
-            if (partAttempt.status === 'NOT_STARTED') {
-                const { serverTime } = await startPart(slug, attemptId, partAttempt.part_id, sessionKey);
-                sync(serverTime);
-            }
-            const data = await fetchPart(partAttempt.part_id);
-            if (data.status === 'IN_PROGRESS') {
-                showPart(data);
-                await refreshAttempt();
-            } else {
-                toast.info(`The time for ${data.part_name} has ended.`);
-                await closePartView();
-            }
-        } catch (err) {
-            const normalized = normalizeError(err);
-            toast.error(normalized.message);
-            if (err?.response) await refreshAttempt();
-        } finally {
-            setBusyPartId(null);
-        }
-    };
+    const onLeave = useCallback(
+        async (reason) => {
+            if (endingRef.current) return;
+            // Warn at once; the server decides the count and whether the exam ends.
+            setWarning({ reason, pending: true, failed: false });
+            const recorded = await sendViolation();
+            if (endingRef.current) return;
+            if (!recorded) pendingViolations.current += 1;
+            setWarning((w) => (w ? { ...w, pending: false, failed: !recorded } : w));
+        },
+        [sendViolation],
+    );
 
-    const finishPart = async () => {
-        if (!part || working) return;
-        setWorking(true);
-        try {
-            await completePart(slug, attemptId, part.part_id, sessionKey);
-            toast.success(`${part.part_name} finished.`);
-            await closePartView();
-        } catch (err) {
-            toast.error(normalizeError(err).message);
-            if (err?.response) await syncPart();
-        } finally {
-            setWorking(false);
-            setConfirm(null);
-        }
+    const armed = phase === 'running' && !submitting;
+    const { needsFullscreen } = useExamIntegrity({ armed, onLeave });
+
+    // Violations that could not be sent (offline) are sent when the connection returns.
+    useEffect(() => {
+        const flush = async () => {
+            while (pendingViolations.current > 0 && !endingRef.current) {
+                const recorded = await sendViolation();
+                if (!recorded) return;
+                pendingViolations.current -= 1;
+            }
+        };
+        window.addEventListener('online', flush);
+        const id = window.setInterval(flush, 15000);
+        return () => {
+            window.removeEventListener('online', flush);
+            window.clearInterval(id);
+        };
+    }, [sendViolation]);
+
+    const returnToExam = async () => {
+        await enterFullscreen();
+        setWarning(null);
     };
 
     // ---------- Answers ----------
 
-    const selectAnswer = useCallback(
+    const saveTo = useCallback(
         async (question, optionId) => {
             const qid = question.question_id;
-            setAnswers((a) => ({ ...a, [qid]: { ...a[qid], pending: optionId, status: 'saving', message: null } }));
+            setAnswers((a) => ({
+                ...a,
+                [qid]: { ...a[qid], pending: optionId ?? 'clear', status: 'saving', message: null },
+            }));
             try {
                 const result = await saveAnswer(slug, attemptId, sessionKey, { questionId: qid, optionId });
                 setAnswers((a) => ({
                     ...a,
-                    [qid]: { server: result.selected_option_id, pending: null, status: 'idle', message: null },
+                    [qid]: { ...a[qid], server: result.selected_option_id ?? null, pending: null, status: 'idle', message: null },
                 }));
             } catch (err) {
                 if (!err?.response) {
@@ -256,26 +322,44 @@ function ExamRunner({ attemptId, session, onRetry }) {
                     setAnswers((a) => ({ ...a, [qid]: { ...a[qid], status: 'failed' } }));
                     return;
                 }
+                if (handleServerError(err)) return;
                 const normalized = normalizeError(err);
                 setAnswers((a) => ({
                     ...a,
                     [qid]: { ...a[qid], pending: null, status: 'error', message: normalized.message },
                 }));
-                toast.error(normalized.message);
-                // The part or the attempt may have closed: re-check with the server.
-                syncPart();
             }
         },
-        [slug, attemptId, sessionKey, toast, syncPart],
+        [slug, attemptId, sessionKey, handleServerError],
+    );
+
+    const selectAnswer = useCallback((question, optionId) => saveTo(question, optionId), [saveTo]);
+    const clearAnswer = useCallback((question) => saveTo(question, null), [saveTo]);
+
+    const toggleFlag = useCallback(
+        async (question) => {
+            const qid = question.question_id;
+            const flagged = !answers[qid]?.flagged;
+            setAnswers((a) => ({ ...a, [qid]: { ...a[qid], flagBusy: true } }));
+            try {
+                const result = await flagQuestion(slug, attemptId, sessionKey, { questionId: qid, flagged });
+                setAnswers((a) => ({ ...a, [qid]: { ...a[qid], flagged: result.is_flagged, flagBusy: false } }));
+            } catch (err) {
+                setAnswers((a) => ({ ...a, [qid]: { ...a[qid], flagBusy: false } }));
+                if (!handleServerError(err)) toast.error(normalizeError(err).message);
+            }
+        },
+        [answers, slug, attemptId, sessionKey, handleServerError, toast],
     );
 
     // Retry unsaved answers when the connection returns, and periodically.
     useEffect(() => {
         retryRef.current = () => {
-            if (!part) return;
-            part.answers.forEach((q) => {
+            questions.forEach((q) => {
                 const state = answers[q.question_id];
-                if (state?.status === 'failed' && state.pending != null) selectAnswer(q, state.pending);
+                if (state?.status === 'failed' && state.pending != null) {
+                    saveTo(q, state.pending === 'clear' ? null : state.pending);
+                }
             });
         };
     });
@@ -292,71 +376,57 @@ function ExamRunner({ attemptId, session, onRetry }) {
 
     // ---------- Submission ----------
 
-    const submit = useCallback(
-        async (auto = false) => {
-            if (submittingRef.current) return;
-            submittingRef.current = true;
-            setWorking(true);
-            try {
-                const result = await submitAttempt(slug, attemptId, sessionKey);
-                clearExamSession(attemptId);
-                setOutcome({ status: result.status, submittedAt: result.submitted_at, auto });
-                setPhase('finished');
-            } catch (err) {
-                const normalized = normalizeError(err);
-                if (auto && err?.response) {
-                    clearExamSession(attemptId);
-                    setOutcome({ auto: true, message: normalized.message });
-                    setPhase('finished');
-                } else {
-                    toast.error(normalized.message);
-                    submittingRef.current = false;
-                    if (err?.response) await refreshAttempt();
-                }
-            } finally {
-                setWorking(false);
-                setConfirm(null);
-            }
-        },
-        [slug, attemptId, sessionKey, toast, refreshAttempt],
-    );
-
-    // ---------- Deadlines (server-anchored) ----------
-
-    const overallRemaining = attempt ? Date.parse(attempt.expires_at) - now : null;
-    const partRemaining = part?.expires_at ? Date.parse(part.expires_at) - now : null;
-    const effectiveRemaining =
-        partRemaining != null && overallRemaining != null ? Math.min(partRemaining, overallRemaining) : overallRemaining;
-
-    useEffect(() => {
-        if (phase !== 'running' || overallRemaining == null) return undefined;
-        let timer;
-        if (overallRemaining <= 0 && !deadlineHandled.current.overall) {
-            deadlineHandled.current.overall = true;
-            // Overall time is up: the backend finalises (and grades) the attempt on submit.
-            timer = window.setTimeout(() => submit(true), 0);
-        } else if (overallRemaining > 0 && partRemaining != null && partRemaining <= 0 && part) {
-            if (deadlineHandled.current.part !== part.id) {
-                deadlineHandled.current.part = part.id;
-                timer = window.setTimeout(() => syncPart(), 0);
+    const submit = async () => {
+        if (submitting) return;
+        setSubmitting(true);
+        try {
+            finish(await submitAttempt(slug, attemptId, sessionKey));
+        } catch (err) {
+            if (!handleServerError(err)) {
+                toast.error(normalizeError(err).message);
+                setSubmitting(false);
+                setConfirmSubmit(false);
             }
         }
-        return () => window.clearTimeout(timer);
-    }, [phase, overallRemaining, partRemaining, part, submit, syncPart]);
+    };
+
+    // ---------- Time (server-anchored) ----------
+
+    const remaining = meta ? Date.parse(meta.expires_at) - now : null;
+
+    useEffect(() => {
+        if ((phase === 'running' || phase === 'gate') && remaining != null && remaining <= 0) {
+            // Time is up: the server grades the saved answers; show how it ended.
+            const timer = window.setTimeout(() => endFromServer(), 0);
+            return () => window.clearTimeout(timer);
+        }
+        return undefined;
+    }, [phase, remaining, endFromServer]);
 
     // ---------- Derived view data ----------
 
-    const partInfo = useMemo(
-        () => new Map((registration?.examination?.parts ?? []).map((p) => [p.id, p])),
-        [registration],
-    );
-    const questions = useMemo(() => part?.answers ?? [], [part]);
     const question = questions[index];
     const states = Object.values(answers);
     const saving = states.some((s) => s.status === 'saving');
     const failed = states.some((s) => s.status === 'failed');
-    const unansweredInPart = questions.filter((q) => answers[q.question_id]?.server == null).length;
-    const unfinishedParts = (attempt?.part_attempts ?? []).filter((p) => p.status !== 'COMPLETED');
+    const unanswered = questions.filter((q) => answers[q.question_id]?.server == null).length;
+    const flaggedCount = states.filter((s) => s.flagged).length;
+    const currentPartId = question?.partId;
+    const lowTimeMessage =
+        remaining != null && remaining <= 60000
+            ? 'Less than one minute remaining.'
+            : remaining != null && remaining <= WARNING_MS
+              ? 'Less than five minutes remaining.'
+              : '';
+
+    const partProgress = useMemo(
+        () =>
+            groups.map((g) => ({
+                ...g,
+                answered: g.items.filter(({ question: q }) => answers[q.question_id]?.server != null).length,
+            })),
+        [groups, answers],
+    );
 
     // ---------- Render ----------
 
@@ -376,56 +446,60 @@ function ExamRunner({ attemptId, session, onRetry }) {
         );
     }
 
-    if (phase === 'closed' || phase === 'finished') {
+    if (phase === 'finished') {
         return (
             <ExamShell>
-                <ExamFinished outcome={phase === 'finished' ? outcome : { message: fatal?.message }} />
+                <ExamFinished outcome={outcome} />
             </ExamShell>
         );
     }
 
-    const timerLabel = part && partRemaining != null && partRemaining < overallRemaining ? `${part.part_name} time left` : 'Time remaining';
-    const lowTimeMessage =
-        effectiveRemaining <= 60000
-            ? 'Less than one minute remaining.'
-            : effectiveRemaining <= WARNING_MS
-              ? 'Less than five minutes remaining.'
-              : '';
+    if (phase === 'closed') {
+        return (
+            <ExamShell>
+                <ExamFinished outcome={{ message: fatal?.message }} />
+            </ExamShell>
+        );
+    }
 
-    const navigator =
-        view === 'part' && part ? (
-            <QuestionNavigator
-                questions={questions}
-                states={answers}
-                currentIndex={index}
-                onJump={(i) => {
-                    setIndex(i);
-                    setNavOpen(false);
-                }}
-            />
-        ) : null;
+    const navigator = (
+        <QuestionNavigator
+            groups={groups}
+            states={answers}
+            currentIndex={index}
+            onJump={(i) => {
+                setIndex(i);
+                setNavOpen(false);
+            }}
+        />
+    );
+
+    const remainingViolations = Math.max(violations.limit - violations.count, 0);
 
     return (
         <ExamShell>
             <header className="exam-header">
                 <div className="exam-header__id">
-                    <h1 className="exam-header__title">{attempt.examination_title}</h1>
+                    <h1 className="exam-header__title">{meta.examination_title}</h1>
                     <p className="exam-header__sub">
-                        {user?.display_name || user?.username} · Attempt #{attempt.attempt_number}
+                        {displayName(user)} · Attempt #{meta.attempt_number}
                     </p>
                 </div>
-                <ExamTimer
-                    remainingMs={effectiveRemaining}
-                    label={timerLabel}
-                    secondary={timerLabel !== 'Time remaining' ? `Examination ends in ${formatRemaining(overallRemaining)}` : null}
-                />
+                <ExamTimer remainingMs={remaining} label="Time remaining" />
                 <div className="exam-header__actions">
+                    <span
+                        className={`violation-chip${violations.count > 0 ? ' violation-chip--warn' : ''}`}
+                        title="Leaving the examination window counts as a violation"
+                    >
+                        <FiShield aria-hidden="true" />
+                        Violations {violations.count} of {violations.limit}
+                    </span>
                     <SaveStatus online={online} saving={saving} failed={failed} />
                     <button
                         type="button"
                         className="btn btn-primary"
-                        onClick={() => setConfirm('submit')}
-                        disabled={working}
+                        onClick={() => setConfirmSubmit(true)}
+                        disabled={submitting}
                     >
                         <FiSend aria-hidden="true" className="me-2" />
                         Submit examination
@@ -449,182 +523,249 @@ function ExamRunner({ attemptId, session, onRetry }) {
                 </div>
             )}
 
-            {view === 'part' && part ? (
-                <div className="exam-body">
-                    <main className="exam-main">
-                        <div className="exam-partbar">
-                            <div>
-                                <span className="exam-partbar__label">Part</span> <strong>{part.part_name}</strong>
-                            </div>
-                            <div className="exam-partbar__actions">
-                                <button type="button" className="btn btn-sm btn-outline-secondary" onClick={() => setView('selector')}>
-                                    <FiLayers aria-hidden="true" className="me-1" />
-                                    All parts
-                                </button>
-                                <button
-                                    type="button"
-                                    className="btn btn-sm btn-outline-primary"
-                                    onClick={() => setConfirm('finishPart')}
-                                    disabled={working}
-                                >
-                                    <FiFlag aria-hidden="true" className="me-1" />
-                                    Finish this part
-                                </button>
-                                <button
-                                    type="button"
-                                    className="btn btn-sm btn-outline-secondary d-lg-none"
-                                    onClick={() => setNavOpen(true)}
-                                    aria-expanded={navOpen}
-                                    aria-controls="exam-question-sheet"
-                                >
-                                    <FiGrid aria-hidden="true" className="me-1" />
-                                    Questions
-                                </button>
-                            </div>
-                        </div>
+            <nav className="exam-parts" aria-label="Examination parts">
+                {partProgress.map((g) => (
+                    <button
+                        key={g.partId}
+                        type="button"
+                        className={`exam-parts__tab${g.partId === currentPartId ? ' is-active' : ''}`}
+                        aria-current={g.partId === currentPartId ? 'true' : undefined}
+                        onClick={() => setIndex(g.items[0].index)}
+                    >
+                        {g.partName}
+                        <span className="exam-parts__count">
+                            {g.answered}/{g.items.length}
+                        </span>
+                    </button>
+                ))}
+                <button
+                    type="button"
+                    className="btn btn-sm btn-outline-secondary d-lg-none ms-auto"
+                    onClick={() => setNavOpen(true)}
+                    aria-expanded={navOpen}
+                    aria-controls="exam-question-sheet"
+                >
+                    <FiGrid aria-hidden="true" className="me-1" />
+                    Questions
+                </button>
+            </nav>
 
-                        {question ? (
-                            <QuestionView
-                                key={question.question_id}
-                                question={question}
-                                index={index}
-                                total={questions.length}
-                                partName={part.part_name}
-                                state={answers[question.question_id] ?? { server: null, pending: null, status: 'idle' }}
-                                onSelect={selectAnswer}
-                                disabled={answers[question.question_id]?.status === 'saving'}
-                            />
-                        ) : (
-                            <div className="question-card">This part has no questions.</div>
-                        )}
+            <div className="exam-body">
+                <main className="exam-main">
+                    {question ? (
+                        <QuestionView
+                            key={question.question_id}
+                            question={question}
+                            index={index}
+                            total={questions.length}
+                            partName={question.partName}
+                            state={answers[question.question_id] ?? { server: null, pending: null, status: 'idle' }}
+                            onSelect={selectAnswer}
+                            onClear={clearAnswer}
+                            onToggleFlag={toggleFlag}
+                            disabled={answers[question.question_id]?.status === 'saving'}
+                        />
+                    ) : (
+                        <div className="question-card">This examination has no questions.</div>
+                    )}
 
-                        <div className="exam-pager">
-                            <button
-                                type="button"
-                                className="btn btn-outline-secondary"
-                                onClick={() => setIndex((i) => Math.max(0, i - 1))}
-                                disabled={index === 0}
-                            >
-                                <FiArrowLeft aria-hidden="true" className="me-2" />
-                                Previous
-                            </button>
+                    <div className="exam-pager">
+                        <button
+                            type="button"
+                            className="btn btn-outline-secondary"
+                            onClick={() => setIndex((i) => Math.max(0, i - 1))}
+                            disabled={index === 0}
+                        >
+                            <FiArrowLeft aria-hidden="true" className="me-2" />
+                            Previous
+                        </button>
+                        {index < questions.length - 1 ? (
                             <button
                                 type="button"
                                 className="btn btn-primary"
                                 onClick={() => setIndex((i) => Math.min(questions.length - 1, i + 1))}
-                                disabled={index >= questions.length - 1}
                             >
                                 Next
                                 <FiArrowRight aria-hidden="true" className="ms-2" />
                             </button>
-                        </div>
-                    </main>
-
-                    <aside className="exam-aside d-none d-lg-block" aria-label="Questions in this part">
-                        {navigator}
-                    </aside>
-
-                    {navOpen && (
-                        <div className="exam-sheet d-lg-none" id="exam-question-sheet" role="dialog" aria-modal="true" aria-label="Questions">
-                            <div className="exam-sheet__panel">
-                                <div className="exam-sheet__head">
-                                    <strong>Questions</strong>
-                                    <button
-                                        type="button"
-                                        className="btn btn-sm btn-icon"
-                                        aria-label="Close question list"
-                                        onClick={() => setNavOpen(false)}
-                                    >
-                                        <FiX aria-hidden="true" />
-                                    </button>
-                                </div>
-                                {navigator}
-                            </div>
-                        </div>
-                    )}
-                </div>
-            ) : (
-                <div className="exam-body exam-body--single">
-                    <main className="exam-main">
-                        <PartSelector
-                            parts={attempt.part_attempts}
-                            partInfo={partInfo}
-                            navigationMode={registration?.examination?.navigation_mode}
-                            busyPartId={busyPartId}
-                            onOpen={openPart}
-                            onSubmit={() => setConfirm('submit')}
-                            submitting={working}
-                        />
-                    </main>
-                </div>
-            )}
-
-            <ConfirmDialog
-                open={confirm === 'finishPart'}
-                title={`Finish ${part?.part_name ?? 'this part'}?`}
-                message={
-                    <>
-                        {unansweredInPart > 0 ? (
-                            <p>
-                                You have <strong>{unansweredInPart}</strong> unanswered question
-                                {unansweredInPart === 1 ? '' : 's'} in this part.
-                            </p>
                         ) : (
-                            <p>All questions in this part have saved answers.</p>
+                            <button type="button" className="btn btn-primary" onClick={() => setConfirmSubmit(true)}>
+                                <FiSend aria-hidden="true" className="me-2" />
+                                Review and submit
+                            </button>
                         )}
-                        <p className="mb-0">Once finished, you cannot return to this part.</p>
-                    </>
-                }
-                confirmLabel="Finish part"
-                tone="primary"
-                busy={working}
-                onConfirm={finishPart}
-                onCancel={() => !working && setConfirm(null)}
-            />
+                    </div>
+                </main>
+
+                <aside className="exam-aside d-none d-lg-block" aria-label="All questions">
+                    {navigator}
+                </aside>
+
+                {navOpen && (
+                    <div className="exam-sheet d-lg-none" id="exam-question-sheet" role="dialog" aria-modal="true" aria-label="Questions">
+                        <div className="exam-sheet__panel">
+                            <div className="exam-sheet__head">
+                                <strong>Questions</strong>
+                                <button
+                                    type="button"
+                                    className="btn btn-sm btn-icon"
+                                    aria-label="Close question list"
+                                    onClick={() => setNavOpen(false)}
+                                >
+                                    <FiX aria-hidden="true" />
+                                </button>
+                            </div>
+                            {navigator}
+                        </div>
+                    </div>
+                )}
+            </div>
 
             <ConfirmDialog
-                open={confirm === 'submit'}
+                open={confirmSubmit}
                 title="Submit your examination?"
                 message={
                     <>
-                        {view === 'part' && unansweredInPart > 0 && (
+                        {unanswered > 0 ? (
                             <p>
-                                You have <strong>{unansweredInPart}</strong> unanswered question
-                                {unansweredInPart === 1 ? '' : 's'} in {part?.part_name}.
+                                You have <strong>{unanswered}</strong> unanswered question{unanswered === 1 ? '' : 's'}.
+                                Unanswered questions score nothing.
+                            </p>
+                        ) : (
+                            <p>All questions have saved answers.</p>
+                        )}
+                        {flaggedCount > 0 && (
+                            <p>
+                                <strong>{flaggedCount}</strong> question{flaggedCount === 1 ? ' is' : 's are'} flagged for
+                                review.
                             </p>
                         )}
-                        {unfinishedParts.length > 0 && (
-                            <p>
-                                Parts not yet finished: <strong>{unfinishedParts.map((p) => p.part_name).join(', ')}</strong>.
-                                Required parts must be finished before you can submit.
-                            </p>
-                        )}
-                        <p className="mb-0">Submission is final. You will not be able to change your answers afterwards.</p>
+                        <p className="mb-0">Submission is final. You will see your score as soon as it is recorded.</p>
                     </>
                 }
                 confirmLabel="Submit examination"
                 tone="primary"
-                busy={working}
-                onConfirm={() => submit(false)}
-                onCancel={() => !working && setConfirm(null)}
+                busy={submitting}
+                onConfirm={submit}
+                onCancel={() => !submitting && setConfirmSubmit(false)}
             />
+
+            {phase === 'gate' && (
+                <Overlay
+                    icon={FiMaximize}
+                    tone="info"
+                    title="This examination runs in full screen"
+                    action={
+                        <button
+                            type="button"
+                            className="btn btn-primary"
+                            autoFocus
+                            onClick={async () => {
+                                await enterFullscreen();
+                                setPhase('running');
+                            }}
+                        >
+                            <FiMaximize aria-hidden="true" className="me-2" />
+                            Enter full screen and begin
+                        </button>
+                    }
+                >
+                    <p>
+                        Stay in full screen until you submit. Switching tab or window, minimising or leaving full screen is
+                        a violation. On violation {violations.limit} your examination ends and the answers you have saved
+                        are graded.
+                    </p>
+                    {violations.count > 0 && (
+                        <p>
+                            <strong>
+                                Violations so far: {violations.count} of {violations.limit}.
+                            </strong>
+                        </p>
+                    )}
+                </Overlay>
+            )}
+
+            {phase === 'running' && warning && (
+                <Overlay
+                    icon={FiAlertTriangle}
+                    tone="danger"
+                    title="Stay in the examination"
+                    action={
+                        <button
+                            type="button"
+                            className="btn btn-primary"
+                            autoFocus
+                            onClick={returnToExam}
+                            disabled={warning.pending}
+                        >
+                            {fullscreenSupported() ? 'Return to full screen' : 'Return to the examination'}
+                        </button>
+                    }
+                >
+                    <p>{LEAVE_TEXT[warning.reason] ?? LEAVE_TEXT.window} This is not allowed during the examination.</p>
+                    {warning.pending ? (
+                        <p>Recording the violation…</p>
+                    ) : warning.failed ? (
+                        <p>
+                            The violation could not be recorded because you are offline. It will be recorded when the
+                            connection returns.
+                        </p>
+                    ) : (
+                        <p>
+                            <strong>
+                                Violation {violations.count} of {violations.limit}.
+                            </strong>{' '}
+                            {remainingViolations === 1
+                                ? 'One more and your examination ends at once, and the answers you have saved are graded.'
+                                : `${remainingViolations} more and your examination ends, and the answers you have saved are graded.`}
+                        </p>
+                    )}
+                </Overlay>
+            )}
+
+            {phase === 'running' && !warning && needsFullscreen && (
+                <Overlay
+                    icon={FiMaximize}
+                    tone="info"
+                    title="Return to full screen"
+                    action={
+                        <button type="button" className="btn btn-primary" autoFocus onClick={() => enterFullscreen()}>
+                            <FiMaximize aria-hidden="true" className="me-2" />
+                            Return to full screen
+                        </button>
+                    }
+                >
+                    <p>The examination continues in full screen.</p>
+                </Overlay>
+            )}
         </ExamShell>
     );
 }
 
 function ExamPage() {
     const { attemptId } = useParams();
+    const location = useLocation();
     const session = useMemo(() => readExamSession(attemptId), [attemptId]);
     const [runKey, setRunKey] = useState(0);
+
+    // Resuming found the attempt already ended (time up, or the limit reached).
+    if (location.state?.outcome) {
+        return (
+            <ExamShell>
+                <ExamFinished outcome={location.state.outcome} />
+            </ExamShell>
+        );
+    }
 
     if (!session?.sessionKey) {
         return (
             <ExamShell>
                 <div className="exam-finished">
-                    <h1 className="exam-finished__title">This attempt can’t be opened here</h1>
+                    <h1 className="exam-finished__title">This examination is not open in this window</h1>
                     <p>
-                        An examination attempt can only be continued in the browser tab where it was started. If you closed
-                        that tab, contact the examination administrator.
+                        An examination stays in the window where it was started or last resumed. To continue here, go back
+                        to My examinations and choose <strong>Resume</strong>. Resuming counts as one violation, and the
+                        timer has kept running.
                     </p>
                     <Link to={routePaths.candidate.dashboard} className="btn btn-primary">
                         Back to my examinations

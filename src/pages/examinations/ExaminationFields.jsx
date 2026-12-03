@@ -1,33 +1,19 @@
 import FormField from '../../components/FormField';
 import Section from '../../components/FormSection';
-import { EXAM_STATUS, NAVIGATION_MODE, SELECTION_MODE } from '../../constants/examinations';
-
-
-function institutionOptions(institutions, current) {
-    const list = institutions.data ?? [];
-    const options = list.map((i) => ({ value: i.id, label: `${i.name} (${i.code})` }));
-    // Editing an examination whose institution is no longer active: keep it visible.
-    if (current?.id && !list.some((i) => i.id === current.id)) {
-        options.unshift({ value: current.id, label: `${current.name || 'Current institution'} (inactive)` });
-    }
-    const placeholder = institutions.loading ? 'Loading institutions…' : 'Select an institution';
-    return [{ value: '', label: placeholder }, ...options];
-}
-
-function institutionHint(institutions) {
-    if (institutions.error) return 'Institutions could not be loaded. Reload the page to try again.';
-    if (!institutions.loading && (institutions.data ?? []).length === 0) {
-        return 'No active institutions found. An administrator must create one first.';
-    }
-    return undefined;
-}
+import {
+    CANDIDATE_CATEGORY,
+    EXAM_STATUS,
+    EXAM_TYPE,
+    MIN_VIOLATIONS,
+    SELECTION_MODE,
+} from '../../constants/examinations';
 
 /**
  * Examination configuration fields, matching the backend Examination model.
- * institutions: { loading, error, data } from useActiveInstitutions
- * currentInstitution: { id, name } of the saved examination (edit only)
+ * The institution is the one being managed (it comes from the URL, never the form).
+ * typeLocked: the type cannot change once classes or streams exist (backend rule).
  */
-function ExaminationFields({ values, errors, onChange, disabled, institutions, currentInstitution }) {
+function ExaminationFields({ values, errors, onChange, disabled, typeLocked = false, showStatus = true }) {
     const field = (name) => ({
         id: `exam-${name}`,
         name,
@@ -42,20 +28,40 @@ function ExaminationFields({ values, errors, onChange, disabled, institutions, c
             <Section title="Examination details">
                 <div className="row g-3">
                     <div className="col-md-8">
-                        <FormField {...field('title')} label="Title" required maxLength={200} />
+                        <FormField
+                            {...field('title')}
+                            label="Title"
+                            required
+                            maxLength={200}
+                            hint="Descriptive only. Grades and professions come from the classes or streams below, never from the title."
+                        />
                     </div>
                     <div className="col-md-4">
                         <FormField {...field('year')} label="Year" required type="number" min={1} step={1} inputMode="numeric" />
                     </div>
-                    <div className="col-md-8">
+                    <div className="col-md-6">
                         <FormField
-                            {...field('institution')}
+                            {...field('exam_type')}
                             as="select"
-                            label="Institution"
+                            label="Examination type"
                             required
-                            options={institutionOptions(institutions, currentInstitution)}
-                            disabled={disabled || institutions.loading}
-                            hint={institutionHint(institutions)}
+                            options={EXAM_TYPE}
+                            disabled={disabled || typeLocked}
+                            hint={
+                                typeLocked
+                                    ? 'Remove the existing classes or streams to change the type.'
+                                    : 'Promotion examinations use grade classes; the others use profession streams.'
+                            }
+                        />
+                    </div>
+                    <div className="col-md-6">
+                        <FormField
+                            {...field('candidate_category')}
+                            as="select"
+                            label="Candidates"
+                            required
+                            options={CANDIDATE_CATEGORY}
+                            hint={values.exam_type === 'PROMOTION' ? 'A promotion examination is for staff only.' : undefined}
                         />
                     </div>
                     <div className="col-12">
@@ -64,7 +70,7 @@ function ExaminationFields({ values, errors, onChange, disabled, institutions, c
                             as="textarea"
                             label="Description"
                             rows={4}
-                            hint="Optional. Describe the examination or include candidate instructions."
+                            hint="Optional. Shown to candidates on the instructions page."
                         />
                     </div>
                 </div>
@@ -72,24 +78,14 @@ function ExaminationFields({ values, errors, onChange, disabled, institutions, c
 
             <Section
                 title="Schedule and timing"
-                description="The scheduled window controls when attempts may take place. The duration controls how long a single attempt lasts."
+                description="Candidates can start only inside the scheduled window. The duration is one timer for the whole examination: parts have no timers of their own."
             >
                 <div className="row g-3">
                     <div className="col-md-6">
-                        <FormField
-                            {...field('scheduled_start')}
-                            type="datetime-local"
-                            label="Scheduled start"
-                            hint="Optional. Your local time."
-                        />
+                        <FormField {...field('scheduled_start')} type="datetime-local" label="Scheduled start" hint="Optional. Your local time." />
                     </div>
                     <div className="col-md-6">
-                        <FormField
-                            {...field('scheduled_end')}
-                            type="datetime-local"
-                            label="Scheduled end"
-                            hint="Optional. Must be after the start."
-                        />
+                        <FormField {...field('scheduled_end')} type="datetime-local" label="Scheduled end" hint="Optional. Must be after the start." />
                     </div>
                     <div className="col-md-6">
                         <FormField
@@ -98,7 +94,7 @@ function ExaminationFields({ values, errors, onChange, disabled, institutions, c
                             min={1}
                             step={1}
                             inputMode="numeric"
-                            label="Attempt duration (minutes)"
+                            label="Duration (minutes)"
                             required
                         />
                     </div>
@@ -111,13 +107,13 @@ function ExaminationFields({ values, errors, onChange, disabled, institutions, c
                             inputMode="numeric"
                             label="Maximum attempts"
                             required
-                            hint="Maximum number of attempts permitted per candidate registration."
+                            hint="Per candidate registration."
                         />
                     </div>
                 </div>
             </Section>
 
-            <Section title="Settings">
+            <Section title="Rules">
                 <div className="row g-3">
                     <div className="col-md-6">
                         <FormField
@@ -129,29 +125,35 @@ function ExaminationFields({ values, errors, onChange, disabled, institutions, c
                             inputMode="decimal"
                             label="Pass mark (%)"
                             required
+                            hint="A class or stream can set its own. Candidates see their score and percentage, never pass or fail."
                         />
                     </div>
                     <div className="col-md-6">
-                        <FormField {...field('status')} as="select" label="Status" required options={EXAM_STATUS} />
-                    </div>
-                    <div className="col-md-6">
                         <FormField
-                            {...field('navigation_mode')}
-                            as="select"
-                            label="Navigation mode"
+                            {...field('max_violations')}
+                            type="number"
+                            min={MIN_VIOLATIONS}
+                            step={1}
+                            inputMode="numeric"
+                            label="Violation limit"
                             required
-                            options={NAVIGATION_MODE}
+                            hint={`Leaving the exam window is a violation. The examination ends and is graded on this violation (at least ${MIN_VIOLATIONS}).`}
                         />
                     </div>
                     <div className="col-md-6">
                         <FormField
                             {...field('question_selection_mode')}
                             as="select"
-                            label="Question selection mode"
+                            label="Question selection"
                             required
                             options={SELECTION_MODE}
                         />
                     </div>
+                    {showStatus && (
+                        <div className="col-md-6">
+                            <FormField {...field('status')} as="select" label="Status" required options={EXAM_STATUS} />
+                        </div>
+                    )}
                 </div>
             </Section>
         </>

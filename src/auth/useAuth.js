@@ -3,7 +3,8 @@ import { useContext } from 'react';
 import AuthContext from './AuthContext';
 
 /**
- * { status: 'loading' | 'authenticated' | 'anonymous', user, login(username, password), logout(), refreshUser() }
+ * { status: 'loading' | 'authenticated' | 'anonymous', user,
+ *   login(mode, identifier, password), logout(), changePassword(old, new), refreshUser() }
  * `user` is whatever GET /api/auth/me/ returned; the backend still enforces every permission.
  */
 export default function useAuth() {

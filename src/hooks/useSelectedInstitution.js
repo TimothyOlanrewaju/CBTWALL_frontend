@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useState } from 'react';
 
-import useActiveInstitutions from './useActiveInstitutions';
+import { adminInstitutions } from '../auth/access';
+import useAuth from '../auth/useAuth';
 
 const STORAGE_KEY = 'cbt.admin.institution';
 
@@ -13,13 +14,17 @@ function readStored() {
 }
 
 /**
- * The institution whose candidates/registrations/attempts are being managed.
- * Remembers the choice in this browser (a convenience only); defaults to the
- * first active institution.
- * Returns { loading, error, institutions, institution, slug, select(slug) }.
+ * The institution being managed in the admin area, chosen from the
+ * institutions where the signed-in user holds permissions (GET /api/auth/me/).
+ * Remembers the choice in this browser (a convenience only) and defaults to
+ * the first one.
+ *
+ * Returns { loading, error, institutions, institution, slug, access, select(slug) }:
+ * institutions are [{ code, slug, name }]; access is the matching me.institutions
+ * entry ({ roles, permissions, all_permissions }).
  */
 export default function useSelectedInstitution() {
-    const { loading, error, data } = useActiveInstitutions();
+    const { status, user } = useAuth();
     const [chosen, setChosen] = useState(readStored);
 
     const select = useCallback((slug) => {
@@ -32,8 +37,18 @@ export default function useSelectedInstitution() {
     }, []);
 
     return useMemo(() => {
-        const institutions = data ?? [];
-        const institution = institutions.find((i) => i.slug === chosen) ?? institutions[0] ?? null;
-        return { loading, error, institutions, institution, slug: institution?.slug ?? null, select };
-    }, [loading, error, data, chosen, select]);
+        const entries = adminInstitutions(user);
+        const institutions = entries.map((e) => e.institution);
+        const access = entries.find((e) => e.institution.slug === chosen) ?? entries[0] ?? null;
+        const institution = access?.institution ?? null;
+        return {
+            loading: status === 'loading',
+            error: null,
+            institutions,
+            institution,
+            slug: institution?.slug ?? null,
+            access,
+            select,
+        };
+    }, [status, user, chosen, select]);
 }

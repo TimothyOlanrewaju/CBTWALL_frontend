@@ -1,10 +1,14 @@
 import { useEffect, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { FiChevronsLeft, FiChevronsRight, FiMenu, FiMonitor, FiX } from 'react-icons/fi';
+import { FiChevronsLeft, FiChevronsRight, FiLogOut, FiMenu, FiMonitor, FiX } from 'react-icons/fi';
 
+import { can } from '../auth/access';
 import useAuth from '../auth/useAuth';
+import InstitutionSelect from '../components/InstitutionSelect';
+import useSelectedInstitution from '../hooks/useSelectedInstitution';
 import routePaths from '../routes/routePaths';
-import adminNavigation from './adminNavigation';
+import { navigationFor } from './adminNavigation';
+import ProfileMenu from './ProfileMenu';
 
 import './admin.css';
 
@@ -25,6 +29,8 @@ function AdminLayout() {
     const location = useLocation();
     const navigate = useNavigate();
     const { user, logout } = useAuth();
+    const selection = useSelectedInstitution();
+    const groups = navigationFor((permission) => can(user, selection.slug, permission));
 
     // Close the mobile drawer whenever the route changes.
     const [lastPath, setLastPath] = useState(location.pathname);
@@ -86,7 +92,7 @@ function AdminLayout() {
                 </div>
 
                 <nav className="admin-sidebar__nav">
-                    {adminNavigation.map((group) => (
+                    {groups.map((group) => (
                         <div key={group.heading} className="admin-nav-group">
                             <p className="admin-nav-group__heading">{group.heading}</p>
                             <ul className="list-unstyled mb-0">
@@ -100,33 +106,38 @@ function AdminLayout() {
                                     );
                                     return (
                                         <li key={item.label}>
-                                            {item.action === 'logout' ? (
-                                                <button
-                                                    type="button"
-                                                    className="admin-nav-link"
-                                                    onClick={handleLogout}
-                                                    disabled={loggingOut}
-                                                    title={collapsed ? item.label : undefined}
-                                                >
-                                                    {content}
-                                                </button>
-                                            ) : (
-                                                <NavLink
-                                                    to={item.to}
-                                                    className={({ isActive }) =>
-                                                        `admin-nav-link${isActive ? ' admin-nav-link--active' : ''}`
-                                                    }
-                                                    title={collapsed ? item.label : undefined}
-                                                >
-                                                    {content}
-                                                </NavLink>
-                                            )}
+                                            <NavLink
+                                                to={item.to}
+                                                className={({ isActive }) =>
+                                                    `admin-nav-link${isActive ? ' admin-nav-link--active' : ''}`
+                                                }
+                                                title={collapsed ? item.label : undefined}
+                                            >
+                                                {content}
+                                            </NavLink>
                                         </li>
                                     );
                                 })}
                             </ul>
                         </div>
                     ))}
+                    <div className="admin-nav-group">
+                        <p className="admin-nav-group__heading">Account</p>
+                        <ul className="list-unstyled mb-0">
+                            <li>
+                                <button
+                                    type="button"
+                                    className="admin-nav-link"
+                                    onClick={handleLogout}
+                                    disabled={loggingOut}
+                                    title={collapsed ? 'Sign out' : undefined}
+                                >
+                                    <FiLogOut className="admin-nav-link__icon" aria-hidden="true" />
+                                    <span className="admin-nav-link__label">{loggingOut ? 'Signing out…' : 'Sign out'}</span>
+                                </button>
+                            </li>
+                        </ul>
+                    </div>
                 </nav>
             </aside>
 
@@ -157,13 +168,14 @@ function AdminLayout() {
                         {collapsed ? <FiChevronsRight aria-hidden="true" /> : <FiChevronsLeft aria-hidden="true" />}
                     </button>
                     <span className="admin-topbar__title">Administration</span>
+                    <InstitutionSelect selection={selection} id="topbar-institution" />
                     {user && (
-                        <span className="admin-topbar__user">
-                            <span className="admin-topbar__avatar" aria-hidden="true">
-                                {(user.display_name || user.username).charAt(0).toUpperCase()}
-                            </span>
-                            <span className="admin-topbar__user-name">{user.display_name || user.username}</span>
-                        </span>
+                        <ProfileMenu
+                            user={user}
+                            access={selection.access}
+                            onLogout={handleLogout}
+                            loggingOut={loggingOut}
+                        />
                     )}
                 </header>
 

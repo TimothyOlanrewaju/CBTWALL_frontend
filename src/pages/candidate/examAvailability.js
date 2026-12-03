@@ -19,5 +19,10 @@ export function availabilityOf(exam, now) {
     return { status: exam.status, label: 'Not available' };
 }
 
+/** The registration's attempt in progress, or null. */
 export const activeAttemptOf = (registration) =>
-    (registration.attempts ?? []).find((a) => a.status === 'IN_PROGRESS') ?? null;
+    (registration.attempts ?? []).find((a) => a.id === registration.active_attempt_id) ?? null;
+
+/** Attempts that have ended (submitted, time ran out, or ended for violations). */
+export const endedAttemptsOf = (registration) =>
+    (registration.attempts ?? []).filter((a) => a.status !== 'IN_PROGRESS' && a.status !== 'NOT_STARTED');

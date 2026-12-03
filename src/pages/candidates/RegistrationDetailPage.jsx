@@ -439,13 +439,13 @@ function RegistrationDetailPage() {
         <>
             <Breadcrumbs
                 items={[
-                    { label: 'Dashboard', to: routePaths.admin.dashboard },
+                    { label: 'Home', to: routePaths.admin.root },
                     { label: 'Candidates', to: routePaths.admin.candidates },
                     { label: 'Registrations', to: routePaths.admin.registrations },
                     { label: 'Registration' },
                 ]}
             />
-            <InstitutionGate selection={selection}>
+            <InstitutionGate selection={selection} loadingLabel="Loading registration…">
                 {(slug) => <RegistrationDetail key={slug} slug={slug} id={id} />}
             </InstitutionGate>
         </>

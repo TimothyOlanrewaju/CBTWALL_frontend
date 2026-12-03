@@ -1,33 +1,37 @@
-﻿import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { FiCalendar, FiEdit2, FiEdit3, FiEye, FiPlay, FiPlus, FiRotateCcw, FiSend } from 'react-icons/fi';
 
 import { listExaminations } from '../../api/examinations';
+import { can } from '../../auth/access';
+import useAuth from '../../auth/useAuth';
 import Breadcrumbs from '../../components/Breadcrumbs';
 import DataTable from '../../components/DataTable';
 import EmptyState from '../../components/EmptyState';
 import ErrorState from '../../components/ErrorState';
+import InstitutionGate from '../../components/InstitutionGate';
 import LoadingSpinner from '../../components/LoadingSpinner';
 import PageHeader from '../../components/PageHeader';
 import Pagination from '../../components/Pagination';
 import SearchInput from '../../components/SearchInput';
 import StatCard from '../../components/StatCard';
 import StatusBadge from '../../components/StatusBadge';
-import { EXAM_STATUS, SELECTION_MODE } from '../../constants/examinations';
+import { EXAM_STATUS, EXAM_TYPE, SELECTION_MODE, labelFor } from '../../constants/examinations';
 import useApi from '../../hooks/useApi';
+import useSelectedInstitution from '../../hooks/useSelectedInstitution';
 import routePaths from '../../routes/routePaths';
 import { formatDateTime, formatMinutes } from '../../utils/format';
 
 import './examinations.css';
 
 const PAGE_SIZE = 10;
-const INITIAL_FILTERS = { search: '', institution: '', status: '', year: '', selection: '' };
+const INITIAL_FILTERS = { search: '', type: '', status: '', year: '', selection: '' };
 
 // The list endpoint is not paginated and returns every examination, so
 // filtering, sorting and paging happen client-side and the counts are exact.
 const SORT_VALUES = {
     title: (e) => e.title.toLowerCase(),
-    institution: (e) => (e.institution_name || '').toLowerCase(),
+    type: (e) => labelFor(EXAM_TYPE, e.exam_type),
     year: (e) => e.year,
     schedule: (e) => (e.scheduled_start ? new Date(e.scheduled_start).getTime() : Number.POSITIVE_INFINITY),
     duration: (e) => e.duration_minutes,
@@ -35,8 +39,10 @@ const SORT_VALUES = {
     status: (e) => EXAM_STATUS.findIndex((s) => s.value === e.status),
 };
 
-function ExaminationListPage() {
-    const { loading, data, error, reload } = useApi(useCallback(() => listExaminations(), []));
+function ExaminationList({ slug }) {
+    const { user } = useAuth();
+    const allowed = (permission) => can(user, slug, permission);
+    const { loading, data, error, reload } = useApi(useCallback(() => listExaminations(slug), [slug]));
     const exams = useMemo(() => data ?? [], [data]);
 
     const [filters, setFilters] = useState(INITIAL_FILTERS);
@@ -49,11 +55,6 @@ function ExaminationListPage() {
     };
 
     const years = useMemo(() => [...new Set(exams.map((e) => e.year))].sort((a, b) => b - a), [exams]);
-    const institutionOptions = useMemo(() => {
-        const byId = new Map();
-        exams.forEach((e) => e.institution && byId.set(e.institution, e.institution_name || e.institution));
-        return [...byId].map(([value, label]) => ({ value, label })).sort((a, b) => a.label.localeCompare(b.label));
-    }, [exams]);
 
     const stats = useMemo(() => {
         const count = (status) => exams.filter((e) => e.status === status).length;
@@ -65,7 +66,7 @@ function ExaminationListPage() {
         const rows = exams.filter(
             (e) =>
                 (!term || e.title.toLowerCase().includes(term) || (e.description || '').toLowerCase().includes(term)) &&
-                (!filters.institution || e.institution === filters.institution) &&
+                (!filters.type || e.exam_type === filters.type) &&
                 (!filters.status || e.status === filters.status) &&
                 (!filters.year || String(e.year) === filters.year) &&
                 (!filters.selection || e.question_selection_mode === filters.selection),
@@ -102,10 +103,10 @@ function ExaminationListPage() {
             ),
         },
         {
-            key: 'institution',
-            header: 'Institution',
+            key: 'type',
+            header: 'Type',
             sortable: true,
-            render: (e) => e.institution_name || 'â€”',
+            render: (e) => labelFor(EXAM_TYPE, e.exam_type),
         },
         { key: 'year', header: 'Year', sortable: true },
         {
@@ -152,31 +153,32 @@ function ExaminationListPage() {
                     >
                         <FiEye aria-hidden="true" />
                     </Link>
-                    <Link
-                        to={routePaths.admin.examinationEdit(e.id)}
-                        className="btn btn-sm btn-icon"
-                        aria-label={`Edit ${e.title}`}
-                        title="Edit"
-                    >
-                        <FiEdit2 aria-hidden="true" />
-                    </Link>
+                    {allowed('examinations.change_examination') && (
+                        <Link
+                            to={routePaths.admin.examinationEdit(e.id)}
+                            className="btn btn-sm btn-icon"
+                            aria-label={`Edit ${e.title}`}
+                            title="Edit"
+                        >
+                            <FiEdit2 aria-hidden="true" />
+                        </Link>
+                    )}
                 </div>
             ),
         },
     ];
 
-    const createButton = (
+    const createButton = allowed('examinations.add_examination') ? (
         <Link to={routePaths.admin.examinationCreate} className="btn btn-primary">
             <FiPlus aria-hidden="true" className="me-2" />
             Create Examination
         </Link>
-    );
+    ) : null;
 
     const ready = !loading && !error;
 
     return (
         <>
-            <Breadcrumbs items={[{ label: 'Dashboard', to: routePaths.admin.dashboard }, { label: 'Examinations' }]} />
             <PageHeader
                 title="Examination Management"
                 subtitle="Create, configure and manage examinations."
@@ -208,25 +210,25 @@ function ExaminationListPage() {
                         <SearchInput
                             id="exam-search"
                             label="Search examinations"
-                            placeholder="Search by title or descriptionâ€¦"
+                            placeholder="Search by title or description…"
                             value={filters.search}
                             onChange={(v) => updateFilter('search', v)}
                         />
                     </div>
                     <div>
-                        <label htmlFor="filter-institution" className="visually-hidden">
-                            Filter by institution
+                        <label htmlFor="filter-type" className="visually-hidden">
+                            Filter by examination type
                         </label>
                         <select
-                            id="filter-institution"
+                            id="filter-type"
                             className="form-select"
-                            value={filters.institution}
-                            onChange={(e) => updateFilter('institution', e.target.value)}
+                            value={filters.type}
+                            onChange={(e) => updateFilter('type', e.target.value)}
                         >
-                            <option value="">All institutions</option>
-                            {institutionOptions.map((i) => (
-                                <option key={i.value} value={i.value}>
-                                    {i.label}
+                            <option value="">All types</option>
+                            {EXAM_TYPE.map((t) => (
+                                <option key={t.value} value={t.value}>
+                                    {t.label}
                                 </option>
                             ))}
                         </select>
@@ -299,7 +301,7 @@ function ExaminationListPage() {
                     </button>
                 </div>
 
-                {loading && <LoadingSpinner label="Loading examinationsâ€¦" />}
+                {loading && <LoadingSpinner label="Loading examinations…" />}
 
                 {error && <ErrorState error={error} onRetry={reload} title="Could not load examinations" />}
 
@@ -348,6 +350,18 @@ function ExaminationListPage() {
                     </>
                 )}
             </section>
+        </>
+    );
+}
+
+function ExaminationListPage() {
+    const selection = useSelectedInstitution();
+    return (
+        <>
+            <Breadcrumbs items={[{ label: 'Home', to: routePaths.admin.root }, { label: 'Examinations' }]} />
+            <InstitutionGate selection={selection} loadingLabel="Loading examinations…">
+                {(slug) => <ExaminationList key={slug} slug={slug} />}
+            </InstitutionGate>
         </>
     );
 }

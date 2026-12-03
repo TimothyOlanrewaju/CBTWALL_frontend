@@ -1,15 +1,16 @@
 import { useCallback, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { FiBriefcase, FiEye, FiGlobe, FiRotateCcw, FiUsers } from 'react-icons/fi';
+import { FiBriefcase, FiEye, FiGlobe, FiRotateCcw, FiUserPlus, FiUsers } from 'react-icons/fi';
 
 import { listCandidates } from '../../api/candidates';
+import { can } from '../../auth/access';
+import useAuth from '../../auth/useAuth';
 import ActiveBadge from '../../components/ActiveBadge';
 import Breadcrumbs from '../../components/Breadcrumbs';
 import DataTable from '../../components/DataTable';
 import EmptyState from '../../components/EmptyState';
 import ErrorState from '../../components/ErrorState';
 import InstitutionGate from '../../components/InstitutionGate';
-import InstitutionSelect from '../../components/InstitutionSelect';
 import LoadingSpinner from '../../components/LoadingSpinner';
 import PageHeader from '../../components/PageHeader';
 import Pagination from '../../components/Pagination';
@@ -201,16 +202,24 @@ function CandidateTable({ slug }) {
 
 function CandidateListPage() {
     const selection = useSelectedInstitution();
+    const { user } = useAuth();
     return (
         <>
-            <Breadcrumbs items={[{ label: 'Dashboard', to: routePaths.admin.dashboard }, { label: 'Candidates' }]} />
+            <Breadcrumbs items={[{ label: 'Home', to: routePaths.admin.root }, { label: 'Candidates' }]} />
             <PageHeader
                 title="Candidates"
                 subtitle="Staff and external candidates, their examination registrations, approval and eligibility."
-                actions={<InstitutionSelect selection={selection} />}
+                actions={
+                    can(user, selection.slug, 'candidates.add_candidate') ? (
+                        <Link to={routePaths.admin.externalCandidateCreate} className="btn btn-primary">
+                            <FiUserPlus aria-hidden="true" className="me-2" />
+                            New external candidate
+                        </Link>
+                    ) : null
+                }
             />
             <CandidatesTabs />
-            <InstitutionGate selection={selection}>{(slug) => <CandidateTable key={slug} slug={slug} />}</InstitutionGate>
+            <InstitutionGate selection={selection} loadingLabel="Loading candidates…">{(slug) => <CandidateTable key={slug} slug={slug} />}</InstitutionGate>
         </>
     );
 }

@@ -1,46 +1,70 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
-import { endServerSession, getCurrentUser, obtainStaffToken, obtainToken } from '../api/auth';
-import { AUTH_EXPIRED_EVENT } from '../api/client';
+import * as authApi from '../api/auth';
+import { AUTH_EXPIRED_EVENT, PASSWORD_CHANGE_REQUIRED_EVENT } from '../api/client';
 import AuthContext from './AuthContext';
-import { clearTokens, setTokens } from './tokenStore';
+import { clearTokens, getRefreshToken, setTokens } from './tokenStore';
 
 function AuthProvider({ children }) {
-    // The current user is resolved from the backend on load: a stored JWT or
-    // an existing Django session both work.
+    // The current user is resolved from the backend on load, using a stored JWT.
     const [state, setState] = useState({ status: 'loading', user: null });
 
     useEffect(() => {
         let cancelled = false;
-        getCurrentUser()
+        authApi
+            .getCurrentUser()
             .then((user) => !cancelled && setState({ status: 'authenticated', user }))
             .catch(() => !cancelled && setState({ status: 'anonymous', user: null }));
 
         const onExpired = () => setState({ status: 'anonymous', user: null });
+        // The backend refused a request until a temporary password is replaced:
+        // reflect that in the user so the route guards send them to the form.
+        const onPasswordChangeRequired = () =>
+            setState((s) => (s.user ? { ...s, user: { ...s.user, must_change_password: true } } : s));
         window.addEventListener(AUTH_EXPIRED_EVENT, onExpired);
+        window.addEventListener(PASSWORD_CHANGE_REQUIRED_EVENT, onPasswordChangeRequired);
         return () => {
             cancelled = true;
             window.removeEventListener(AUTH_EXPIRED_EVENT, onExpired);
+            window.removeEventListener(PASSWORD_CHANGE_REQUIRED_EVENT, onPasswordChangeRequired);
         };
     }, []);
 
-    /** mode: 'admin' (username) or 'staff' (StaffWall file number). */
-    const login = useCallback(async (identifier, password, mode = 'admin') => {
-        const tokens =
-            mode === 'staff' ? await obtainStaffToken(identifier, password) : await obtainToken(identifier, password);
-        setTokens(tokens);
-        const user = await getCurrentUser();
+    /** mode: 'staff' (file number), 'candidate' (email) or 'admin' (username). */
+    const login = useCallback(async (mode, identifier, password) => {
+        // Start clean: tokens left from an earlier session must not interfere.
+        clearTokens();
+        const { access, refresh, user } = await authApi.login(mode, identifier, password);
+        setTokens({ access, refresh });
         setState({ status: 'authenticated', user });
         return user;
     }, []);
 
     const logout = useCallback(async () => {
+        await authApi.logout(getRefreshToken());
         clearTokens();
-        await endServerSession();
         setState({ status: 'anonymous', user: null });
     }, []);
 
-    const value = useMemo(() => ({ ...state, login, logout }), [state, login, logout]);
+    /** Replace a (temporary) password. The old tokens stop working; new ones are returned. */
+    const changePassword = useCallback(async (oldPassword, newPassword) => {
+        const { access, refresh, user } = await authApi.changePassword({ oldPassword, newPassword });
+        setTokens({ access, refresh });
+        setState({ status: 'authenticated', user });
+        return user;
+    }, []);
+
+    /** Reload the account, e.g. after roles changed. */
+    const refreshUser = useCallback(async () => {
+        const user = await authApi.getCurrentUser();
+        setState({ status: 'authenticated', user });
+        return user;
+    }, []);
+
+    const value = useMemo(
+        () => ({ ...state, login, logout, changePassword, refreshUser }),
+        [state, login, logout, changePassword, refreshUser],
+    );
 
     return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

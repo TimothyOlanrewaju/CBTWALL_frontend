@@ -8,7 +8,6 @@ import DataTable from '../../components/DataTable';
 import EmptyState from '../../components/EmptyState';
 import ErrorState from '../../components/ErrorState';
 import InstitutionGate from '../../components/InstitutionGate';
-import InstitutionSelect from '../../components/InstitutionSelect';
 import LoadingSpinner from '../../components/LoadingSpinner';
 import PageHeader from '../../components/PageHeader';
 import Pagination from '../../components/Pagination';
@@ -239,17 +238,16 @@ function RegistrationListPage() {
         <>
             <Breadcrumbs
                 items={[
-                    { label: 'Dashboard', to: routePaths.admin.dashboard },
+                    { label: 'Home', to: routePaths.admin.root },
                     { label: 'Candidates', to: routePaths.admin.candidates },
                     { label: 'Examination registrations' },
                 ]}
             />
             <PageHeader
                 title="Candidates"
-                subtitle="Staff are registered automatically from StaffWall by eligibility. Review registrations, record overrides, and register external candidates."
+                subtitle="Staff join promotion examinations through the examination's eligibility list. Review registrations, record eligibility decisions, and register external candidates."
                 actions={
                     <>
-                        <InstitutionSelect selection={selection} />
                         <Link to={routePaths.admin.registrationCreate} className="btn btn-primary">
                             <FiPlus aria-hidden="true" className="me-2" />
                             Register external candidate
@@ -258,7 +256,7 @@ function RegistrationListPage() {
                 }
             />
             <CandidatesTabs />
-            <InstitutionGate selection={selection}>{(slug) => <RegistrationTable key={slug} slug={slug} />}</InstitutionGate>
+            <InstitutionGate selection={selection} loadingLabel="Loading registrations…">{(slug) => <RegistrationTable key={slug} slug={slug} />}</InstitutionGate>
         </>
     );
 }

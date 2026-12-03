@@ -1,10 +1,20 @@
-import { useCallback } from 'react';
+import { useMemo } from 'react';
 
-import { listInstitutions } from '../api/accounts';
-import useApi from './useApi';
+import { adminInstitutions } from '../auth/access';
+import useAuth from '../auth/useAuth';
 
-/** Active institutions for selection lists. */
+/**
+ * Institutions the signed-in user may manage, for selection lists:
+ * { loading, error, data: [{ code, slug, name }] }. Read from GET /api/auth/me/.
+ */
 export default function useActiveInstitutions() {
-    const request = useCallback(() => listInstitutions({ is_active: true }), []);
-    return useApi(request);
+    const { status, user } = useAuth();
+    return useMemo(
+        () => ({
+            loading: status === 'loading',
+            error: null,
+            data: adminInstitutions(user).map((entry) => entry.institution),
+        }),
+        [status, user],
+    );
 }

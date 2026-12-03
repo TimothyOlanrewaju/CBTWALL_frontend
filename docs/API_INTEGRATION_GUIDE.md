@@ -7,6 +7,17 @@
 
 ---
 
+## 0. Current state (2026-12-01)
+
+The backend contract is now confirmed and implemented. The frontend follows `cbtwall-backend/docs/API_CHANGES.md` and `schema.yaml`; where this guide says a contract is still to be agreed, that document wins.
+
+- **Sign-in:** `POST /api/auth/login/` with staff `{file_number, password}` (checked by StaffWall; staff never choose an institution), external `{email, password}`, or admin `{username, password}`. JWT access token in `Authorization: Bearer`, single-use refresh tokens (`/api/auth/refresh/`), `GET /api/auth/me/` for roles and permissions per institution. Code: `src/api/auth.js`, `src/auth/`.
+- **Areas:** a user with any permission in an institution uses the admin area; otherwise candidates use the candidate area. Officer or candidate, never both: enrolment suspends an officer's roles. Rules in `src/auth/access.js`.
+- **Institution scope:** every business call is under `/api/institutions/<slug>/`; the admin area's institution comes from `me` (`src/hooks/useSelectedInstitution.js`, `src/components/withInstitution.jsx`).
+- **Exam screen:** free navigation, flags, violation warnings and limit, resume, and the score at the end. See `src/pages/exam/` and section 8 of `API_CHANGES.md`.
+
+---
+
 ## 1. Purpose
 
 This document defines the standards for integrating the CBTWall React frontend with its Django REST Framework backend.

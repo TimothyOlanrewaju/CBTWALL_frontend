@@ -9,7 +9,6 @@ function CandidatesTabs() {
                 Candidates
             </NavLink>
             <NavLink to={routePaths.admin.registrations}>Examination registrations</NavLink>
-            <NavLink to={routePaths.admin.staffLookup}>Staff eligibility lookup</NavLink>
         </nav>
     );
 }

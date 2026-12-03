@@ -58,6 +58,12 @@
     --color-danger: var(--cbt-danger);
     --color-border: var(--cbt-border);
 
+    /* Chart series (categorical, fixed order). Validated as a pair for
+       lightness, chroma, colour-blind separation and 3:1 contrast on white. */
+    --chart-series-1: var(--cbt-primary);
+    --chart-series-2: #00A888;
+    --chart-grid: var(--cbt-border);
+
     --radius-card: var(--cbt-radius);
     --radius-control: var(--cbt-radius-sm);
     --radius-modal: 14px;

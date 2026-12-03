@@ -1,45 +1,39 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { FiSave } from 'react-icons/fi';
 
-import { getExamination, listExaminations, updateExamination } from '../../api/examinations';
+import { getExamination, updateExamination } from '../../api/examinations';
 import { normalizeError } from '../../api/client';
 import Breadcrumbs from '../../components/Breadcrumbs';
 import ErrorState from '../../components/ErrorState';
 import FormErrorAlert from '../../components/FormErrorAlert';
+import InstitutionGate from '../../components/InstitutionGate';
 import LoadingSpinner from '../../components/LoadingSpinner';
 import PageHeader from '../../components/PageHeader';
 import useToast from '../../components/toast/useToast';
-import useActiveInstitutions from '../../hooks/useActiveInstitutions';
 import useApi from '../../hooks/useApi';
+import useSelectedInstitution from '../../hooks/useSelectedInstitution';
 import routePaths from '../../routes/routePaths';
 import ExaminationFields from './ExaminationFields';
-import {
-    DUPLICATE_TITLE_MESSAGE,
-    examToFormValues,
-    examToPayload,
-    isTitleTaken,
-    takenTitleSet,
-    validateExam,
-} from './examinationForm';
+import { examToFormValues, examToPayload, validateExam } from './examinationForm';
 
 import './examinations.css';
 
-function EditForm({ exam }) {
+function EditForm({ slug, exam }) {
     const navigate = useNavigate();
     const toast = useToast();
-    const institutions = useActiveInstitutions();
-    const existingExams = useApi(useCallback(() => listExaminations(), []));
-    const takenTitles = useMemo(() => takenTitleSet(existingExams.data, exam.id), [existingExams.data, exam.id]);
     const [values, setValues] = useState(() => examToFormValues(exam));
     const [errors, setErrors] = useState({});
-    const [formError, setFormError] = useState(null); // { message, status }
+    const [formError, setFormError] = useState(null);
     const [submitting, setSubmitting] = useState(false);
 
     const changeField = (name, value) => {
-        setValues((v) => ({ ...v, [name]: value }));
-        const titleTaken = name === 'title' && isTitleTaken(value, takenTitles);
-        setErrors((e) => ({ ...e, [name]: titleTaken ? DUPLICATE_TITLE_MESSAGE : undefined }));
+        setValues((v) => {
+            const next = { ...v, [name]: value };
+            if (name === 'exam_type' && value === 'PROMOTION') next.candidate_category = 'STAFF';
+            return next;
+        });
+        setErrors((e) => ({ ...e, [name]: undefined }));
     };
 
     const handleSubmit = async (event) => {
@@ -47,7 +41,7 @@ function EditForm({ exam }) {
         if (submitting) return;
         setFormError(null);
 
-        const clientErrors = validateExam(values, { takenTitles });
+        const clientErrors = validateExam(values);
         setErrors(clientErrors);
         if (Object.keys(clientErrors).length > 0) {
             setFormError({ message: 'Please correct the highlighted fields and try again.' });
@@ -56,14 +50,16 @@ function EditForm({ exam }) {
 
         setSubmitting(true);
         try {
-            const updated = await updateExamination(exam.id, examToPayload(values));
+            // Status is changed on the details page, next to the readiness check.
+            // eslint-disable-next-line no-unused-vars
+            const { status, ...payload } = examToPayload(values);
+            const updated = await updateExamination(slug, exam.id, payload);
             toast.success(`Examination "${updated.title}" was updated.`);
             navigate(routePaths.admin.examinationDetail(exam.id));
         } catch (err) {
             const normalized = normalizeError(err);
             setErrors(normalized.fieldErrors);
             setFormError({ message: normalized.message, status: normalized.status });
-            toast.error(normalized.message);
             setSubmitting(false);
         }
     };
@@ -77,12 +73,12 @@ function EditForm({ exam }) {
                 errors={errors}
                 onChange={changeField}
                 disabled={submitting}
-                institutions={institutions}
-                currentInstitution={{ id: exam.institution, name: exam.institution_name }}
+                typeLocked={(exam.classes ?? []).length > 0}
+                showStatus={false}
             />
 
-            <p className="text-muted-custom">
-                Parts are managed from the{' '}
+            <p className="text-body">
+                Status, classes or streams, and parts are managed on the{' '}
                 <Link to={routePaths.admin.examinationDetail(exam.id)}>examination details page</Link>.
             </p>
 
@@ -103,23 +99,21 @@ function EditForm({ exam }) {
     );
 }
 
-function ExaminationEditPage() {
-    const { id } = useParams();
-    const request = useCallback(() => getExamination(id), [id]);
+function EditLoader({ slug, id }) {
+    const request = useCallback(() => getExamination(slug, id), [slug, id]);
     const { loading, data: exam, error, reload } = useApi(request);
 
     return (
         <>
             <Breadcrumbs
                 items={[
-                    { label: 'Dashboard', to: routePaths.admin.dashboard },
+                    { label: 'Home', to: routePaths.admin.root },
                     { label: 'Examinations', to: routePaths.admin.examinations },
                     ...(exam ? [{ label: exam.title, to: routePaths.admin.examinationDetail(exam.id) }] : []),
                     { label: 'Edit' },
                 ]}
             />
             <PageHeader title="Edit Examination" subtitle={exam ? exam.title : undefined} />
-
             {loading && (
                 <div className="cbt-card">
                     <LoadingSpinner label="Loading examination…" />
@@ -130,8 +124,18 @@ function ExaminationEditPage() {
                     <ErrorState error={error} onRetry={reload} title="Could not load the examination" />
                 </div>
             )}
-            {exam && <EditForm key={exam.id} exam={exam} />}
+            {exam && <EditForm key={exam.id} slug={slug} exam={exam} />}
         </>
+    );
+}
+
+function ExaminationEditPage() {
+    const { id } = useParams();
+    const selection = useSelectedInstitution();
+    return (
+        <InstitutionGate selection={selection} loadingLabel="Loading examination…">
+            {(slug) => <EditLoader key={slug} slug={slug} id={id} />}
+        </InstitutionGate>
     );
 }
 

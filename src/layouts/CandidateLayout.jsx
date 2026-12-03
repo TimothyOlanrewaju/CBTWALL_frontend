@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
-import { FiLogOut, FiMonitor } from 'react-icons/fi';
+import { FiKey, FiLogOut, FiMonitor } from 'react-icons/fi';
 
+import { displayName } from '../auth/access';
 import useAuth from '../auth/useAuth';
 import routePaths from '../routes/routePaths';
 
@@ -31,9 +32,18 @@ function CandidateLayout() {
                     </Link>
                     <nav aria-label="Candidate navigation" className="candidate-nav">
                         <NavLink to={routePaths.candidate.dashboard}>My examinations</NavLink>
+                        {user?.account_type === 'STAFF' && (
+                            <NavLink to={routePaths.candidate.noticeBoard}>Notice board</NavLink>
+                        )}
                     </nav>
                     <div className="candidate-user">
-                        <span className="candidate-user__name">{user?.display_name || user?.username}</span>
+                        <span className="candidate-user__name">{displayName(user)}</span>
+                        {user?.account_type === 'EXTERNAL' && (
+                            <Link to={routePaths.account.changePassword} className="btn btn-sm btn-outline-secondary">
+                                <FiKey aria-hidden="true" className="me-1" />
+                                Change password
+                            </Link>
+                        )}
                         <button type="button" className="btn btn-sm btn-outline-secondary" onClick={handleLogout} disabled={signingOut}>
                             <FiLogOut aria-hidden="true" className="me-1" />
                             Sign out

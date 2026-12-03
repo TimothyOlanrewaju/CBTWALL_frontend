@@ -1,17 +1,17 @@
-import { Link, Navigate, useLocation } from 'react-router-dom';
-import { FiLock } from 'react-icons/fi';
+import { Navigate, useLocation } from 'react-router-dom';
 
-import EmptyState from '../components/EmptyState';
 import LoadingSpinner from '../components/LoadingSpinner';
 import routePaths from '../routes/routePaths';
-import homePathFor from './homePath';
+import { homePathFor, isAdmin, isCandidateArea, mustChangePassword } from './access';
 import useAuth from './useAuth';
 
 /**
- * Route guard. role: 'staff' | 'candidate'.
- * Shows nothing protected while the session is being resolved.
+ * Route guard. area: 'admin' | 'candidate' | 'any' (any signed-in user).
+ * Shows nothing protected while the session is being resolved. A user who
+ * opens the other area is sent to their own: a person is either an officer
+ * or a candidate, never both. The backend enforces every permission anyway.
  */
-function RequireAuth({ role, children }) {
+function RequireAuth({ area = 'any', children }) {
     const { status, user } = useAuth();
     const location = useLocation();
 
@@ -24,26 +24,14 @@ function RequireAuth({ role, children }) {
         return <Navigate to={`${routePaths.auth.login}?next=${next}`} replace />;
     }
 
-    const allowed = role === 'staff' ? user.is_staff : Boolean(user.candidate);
+    // A temporary password must be replaced before anything else.
+    if (mustChangePassword(user) && location.pathname !== routePaths.account.changePassword) {
+        return <Navigate to={routePaths.account.changePassword} replace />;
+    }
+
+    const allowed = area === 'admin' ? isAdmin(user) : area === 'candidate' ? isCandidateArea(user) : true;
     if (!allowed) {
-        return (
-            <div className="container py-5">
-                <EmptyState
-                    icon={FiLock}
-                    title="Access denied"
-                    message={
-                        role === 'staff'
-                            ? 'This area is for authorised staff only.'
-                            : 'Your account is not linked to a candidate profile.'
-                    }
-                    action={
-                        <Link className="btn btn-primary" to={homePathFor(user)}>
-                            Go to my area
-                        </Link>
-                    }
-                />
-            </div>
-        );
+        return <Navigate to={homePathFor(user)} replace />;
     }
 
     return children;

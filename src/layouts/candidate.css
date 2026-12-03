@@ -174,3 +174,17 @@
     border: 2px solid var(--color-primary);
     border-radius: var(--radius-card);
 }
+
+/* Notice board */
+.notice-list > li {
+    padding: 14px var(--card-padding);
+    border-top: 1px solid var(--color-border);
+}
+
+.notice-list > li:first-child {
+    border-top: 0;
+}
+
+.notice-body {
+    white-space: pre-line;
+}

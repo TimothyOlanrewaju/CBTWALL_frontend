@@ -20,7 +20,7 @@ function InstitutionSelect({ selection, id = 'institution-select' }) {
             >
                 {loading && <option value="">Loading…</option>}
                 {institutions.map((i) => (
-                    <option key={i.id} value={i.slug}>
+                    <option key={i.slug} value={i.slug}>
                         {i.name} ({i.code})
                     </option>
                 ))}

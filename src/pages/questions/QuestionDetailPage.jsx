@@ -16,6 +16,7 @@ import { labelFor } from '../../constants/examinations';
 import { DIFFICULTY, QUESTION_TYPE } from '../../constants/questions';
 import useApi from '../../hooks/useApi';
 import useExaminationParts from '../../hooks/useExaminationParts';
+import withInstitution from '../../components/withInstitution';
 import routePaths from '../../routes/routePaths';
 import { formatDateTime } from '../../utils/format';
 import AssignmentsCard from './AssignmentsCard';
@@ -23,20 +24,20 @@ import OptionsCard from './OptionsCard';
 
 import './questions.css';
 
-function QuestionDetailPage() {
+function QuestionDetailPage({ slug }) {
     const { id } = useParams();
     const navigate = useNavigate();
     const toast = useToast();
-    const { loading, data: question, error, reload } = useApi(useCallback(() => getQuestion(id), [id]));
-    const examParts = useExaminationParts();
-    const assignmentsApi = useApi(useCallback(() => listPartQuestions({ question: id }), [id]));
+    const { loading, data: question, error, reload } = useApi(useCallback(() => getQuestion(slug, id), [slug, id]));
+    const examParts = useExaminationParts(slug);
+    const assignmentsApi = useApi(useCallback(() => listPartQuestions(slug, { question: id }), [slug, id]));
     const [confirmDelete, setConfirmDelete] = useState(false);
     const [deleting, setDeleting] = useState(false);
 
     const handleDelete = async () => {
         setDeleting(true);
         try {
-            await deleteQuestion(question.id);
+            await deleteQuestion(slug, question.id);
             toast.success(`Question #${question.id} was deleted.`);
             navigate(routePaths.admin.questions);
         } catch (err) {
@@ -50,7 +51,7 @@ function QuestionDetailPage() {
         <>
             <Breadcrumbs
                 items={[
-                    { label: 'Dashboard', to: routePaths.admin.dashboard },
+                    { label: 'Home', to: routePaths.admin.root },
                     { label: 'Question Bank', to: routePaths.admin.questions },
                     { label: question ? `Question #${question.id}` : 'Details' },
                 ]}
@@ -132,8 +133,8 @@ function QuestionDetailPage() {
                         </div>
                     </section>
 
-                    <OptionsCard question={question} onChanged={reload} />
-                    <AssignmentsCard question={question} examParts={examParts} assignmentsApi={assignmentsApi} />
+                    <OptionsCard slug={slug} question={question} onChanged={reload} />
+                    <AssignmentsCard slug={slug} question={question} examParts={examParts} assignmentsApi={assignmentsApi} />
 
                     <ConfirmDialog
                         open={confirmDelete}
@@ -155,4 +156,4 @@ function QuestionDetailPage() {
     );
 }
 
-export default QuestionDetailPage;
+export default withInstitution(QuestionDetailPage, 'Loading question…');

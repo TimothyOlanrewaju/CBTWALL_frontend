@@ -1,77 +1,91 @@
 import { useCallback, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { FiAward, FiBarChart2, FiCheckCircle, FiPercent, FiRefreshCw, FiRotateCcw, FiXCircle } from 'react-icons/fi';
+import { FiAward, FiBarChart2, FiCheckCircle, FiDownload, FiXCircle } from 'react-icons/fi';
 
-import { listResults } from '../../api/results';
+import { normalizeError } from '../../api/client';
+import { listExaminations } from '../../api/examinations';
+import { downloadResultSheet, listResults } from '../../api/results';
 import Breadcrumbs from '../../components/Breadcrumbs';
 import DataTable from '../../components/DataTable';
 import EmptyState from '../../components/EmptyState';
 import ErrorState from '../../components/ErrorState';
-import InstitutionGate from '../../components/InstitutionGate';
-import InstitutionSelect from '../../components/InstitutionSelect';
 import LoadingSpinner from '../../components/LoadingSpinner';
 import PageHeader from '../../components/PageHeader';
 import Pagination from '../../components/Pagination';
 import SearchInput from '../../components/SearchInput';
 import StatCard from '../../components/StatCard';
 import StatusBadge from '../../components/StatusBadge';
+import useToast from '../../components/toast/useToast';
+import withInstitution from '../../components/withInstitution';
 import useApi from '../../hooks/useApi';
-import useSelectedInstitution from '../../hooks/useSelectedInstitution';
 import routePaths from '../../routes/routePaths';
 import { formatDateTime } from '../../utils/format';
 
-const PAGE_SIZE = 15;
+const PAGE_SIZE = 20;
 
-const OUTCOMES = [
-    { value: 'PASS', label: 'Passed' },
-    { value: 'FAIL', label: 'Failed' },
-];
-
-/** How the attempt ended, from the backend attempt status. */
-const ENDED = { SUBMITTED: 'Submitted', EXPIRED: 'Time expired' };
-
-function ResultTable({ slug }) {
+/**
+ * Results appear here as soon as each attempt ends (no publication step).
+ * Anyone with admin-area access can view them and download an examination's
+ * PDF result sheet; pass or fail is shown here, never to candidates.
+ */
+function ResultListPage({ slug }) {
+    const toast = useToast();
     const [params, setParams] = useSearchParams();
-    const { loading, data, error, reload } = useApi(useCallback(() => listResults(slug), [slug]));
-    const results = useMemo(() => data ?? [], [data]);
-    const [search, setSearch] = useState('');
-    const [page, setPage] = useState(1);
     const examination = params.get('examination') ?? '';
-    const outcome = params.get('outcome') ?? '';
+    const [search, setSearch] = useState('');
+    const [outcome, setOutcome] = useState('');
+    const [page, setPage] = useState(1);
+    const [downloading, setDownloading] = useState(false);
 
-    const setParam = (name, value) => {
+    const exams = useApi(useCallback(() => listExaminations(slug), [slug]));
+    const results = useApi(
+        useCallback(() => listResults(slug, examination ? { examination } : {}), [slug, examination]),
+    );
+
+    const rows = useMemo(() => {
+        const term = search.trim().toLowerCase();
+        return (results.data ?? []).filter(
+            (r) =>
+                (!outcome || r.outcome === outcome) &&
+                (!term ||
+                    r.candidate.name.toLowerCase().includes(term) ||
+                    (r.candidate.identifier ?? '').toLowerCase().includes(term)),
+        );
+    }, [results.data, search, outcome]);
+
+    const stats = useMemo(() => {
+        const list = results.data ?? [];
+        const passed = list.filter((r) => r.outcome === 'PASS').length;
+        const average = list.length
+            ? (list.reduce((sum, r) => sum + Number(r.percentage), 0) / list.length).toFixed(2)
+            : null;
+        return { total: list.length, passed, failed: list.length - passed, average };
+    }, [results.data]);
+
+    const pageCount = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
+    const currentPage = Math.min(page, pageCount);
+    const pageRows = rows.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
+    const selectedExam = (exams.data ?? []).find((e) => String(e.id) === examination);
+
+    const chooseExam = (value) => {
         const next = new URLSearchParams(params);
-        if (value) next.set(name, value);
-        else next.delete(name);
+        if (value) next.set('examination', value);
+        else next.delete('examination');
         setParams(next, { replace: true });
         setPage(1);
     };
 
-    const exams = useMemo(() => {
-        const byId = new Map();
-        results.forEach((r) => byId.set(r.examination_id, `${r.examination_title} (${r.examination_year})`));
-        return [...byId].map(([value, label]) => ({ value: String(value), label }));
-    }, [results]);
-
-    // Stat cards follow the examination filter, so they describe one exam when one is chosen.
-    const inScope = useMemo(
-        () => results.filter((r) => !examination || String(r.examination_id) === examination),
-        [results, examination],
-    );
-    const filtered = useMemo(() => {
-        const term = search.trim().toLowerCase();
-        return inScope.filter(
-            (r) => (!term || r.candidate_name.toLowerCase().includes(term)) && (!outcome || r.outcome === outcome),
-        );
-    }, [inScope, search, outcome]);
-
-    const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
-    const currentPage = Math.min(page, pageCount);
-    const pageRows = filtered.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
-    const ready = !loading && !error;
-    const passed = inScope.filter((r) => r.outcome === 'PASS').length;
-    const failed = inScope.filter((r) => r.outcome === 'FAIL').length;
-    const passRate = inScope.length ? `${Math.round((passed / inScope.length) * 100)}%` : '—';
+    const download = async () => {
+        setDownloading(true);
+        try {
+            const filename = await downloadResultSheet(slug, examination);
+            toast.success(`Downloaded ${filename}.`);
+        } catch (err) {
+            toast.error(normalizeError(err).message);
+        } finally {
+            setDownloading(false);
+        }
+    };
 
     const columns = [
         {
@@ -79,77 +93,131 @@ function ResultTable({ slug }) {
             header: 'Candidate',
             render: (r) => (
                 <div>
-                    <Link to={routePaths.admin.attemptDetail(r.attempt)} className="title-cell__link">
-                        {r.candidate_name}
-                    </Link>
-                    <div className="cell-subtext">{r.candidate_type === 'STAFF' ? 'Staff' : 'External'}</div>
-                </div>
-            ),
-        },
-        {
-            key: 'exam',
-            header: 'Examination',
-            render: (r) => (
-                <div>
-                    {r.examination_title}
+                    <div className="fw-semibold">{r.candidate.name}</div>
                     <div className="cell-subtext">
-                        {r.examination_year} · attempt #{r.attempt_number}
+                        {r.candidate.identifier || '—'} · {r.candidate.candidate_type === 'STAFF' ? 'Staff' : 'External'}
                     </div>
                 </div>
             ),
         },
+        ...(examination
+            ? []
+            : [
+                  {
+                      key: 'exam',
+                      header: 'Examination',
+                      render: (r) => (
+                          <Link to={routePaths.admin.examinationDetail(r.examination_id)} className="title-cell__link">
+                              {r.examination_title}
+                          </Link>
+                      ),
+                  },
+              ]),
         {
-            key: 'score',
-            header: 'Score',
-            render: (r) => (
-                <span className="text-nowrap">
-                    {r.score} / {r.total_marks}
-                </span>
-            ),
-        },
-        {
-            key: 'percentage',
-            header: 'Percentage',
+            key: 'class',
+            header: 'Class / stream',
             render: (r) => (
                 <div>
-                    <span className="fw-semibold">{r.percentage}%</span>
+                    <div>{r.exam_class?.label ?? '—'}</div>
+                    {r.profession_code && <div className="cell-subtext">{r.profession_code}</div>}
+                </div>
+            ),
+        },
+        { key: 'score', header: 'Score', render: (r) => `${r.score} / ${r.total_marks}` },
+        { key: 'percentage', header: '%', render: (r) => <strong>{r.percentage}%</strong> },
+        {
+            key: 'outcome',
+            header: 'Result',
+            render: (r) => (
+                <div>
+                    <StatusBadge status={r.outcome} />
                     <div className="cell-subtext">Pass mark {r.pass_mark}%</div>
                 </div>
             ),
         },
-        { key: 'outcome', header: 'Outcome', render: (r) => <StatusBadge status={r.outcome} /> },
         {
             key: 'ended',
-            header: 'Ended by',
-            render: (r) => ENDED[r.attempt_status] ?? r.attempt_status,
+            header: 'Ended',
+            render: (r) => (
+                <div>
+                    <StatusBadge status={r.attempt_status} />
+                    <div className="cell-subtext">
+                        {formatDateTime(r.submitted_at)}
+                        {r.violation_count > 0 ? ` · ${r.violation_count} violation${r.violation_count === 1 ? '' : 's'}` : ''}
+                    </div>
+                </div>
+            ),
         },
-        { key: 'generated', header: 'Result recorded', render: (r) => formatDateTime(r.generated_at) },
     ];
 
     return (
         <>
+            <Breadcrumbs items={[{ label: 'Home', to: routePaths.admin.root }, { label: 'Results' }]} />
+            <PageHeader
+                title="Results"
+                subtitle="Every result appears here as soon as the attempt ends. Candidates see only their own score and percentage."
+                actions={
+                    examination ? (
+                        <button type="button" className="btn btn-primary" onClick={download} disabled={downloading}>
+                            {downloading ? (
+                                <span className="spinner-border spinner-border-sm me-2" aria-hidden="true" />
+                            ) : (
+                                <FiDownload aria-hidden="true" className="me-2" />
+                            )}
+                            {downloading ? 'Preparing PDF…' : 'Download result sheet (PDF)'}
+                        </button>
+                    ) : null
+                }
+            />
+
             <div className="row g-3 mb-4">
                 <div className="col-sm-6 col-xl-3">
-                    <StatCard icon={FiBarChart2} label="Results" value={ready ? inScope.length : null} />
+                    <StatCard icon={FiBarChart2} label="Results" value={results.data ? stats.total : null} />
                 </div>
                 <div className="col-sm-6 col-xl-3">
-                    <StatCard icon={FiCheckCircle} tone="success" label="Passed" value={ready ? passed : null} />
+                    <StatCard icon={FiCheckCircle} tone="success" label="Passed" value={results.data ? stats.passed : null} />
                 </div>
                 <div className="col-sm-6 col-xl-3">
-                    <StatCard icon={FiXCircle} tone="neutral" label="Failed" value={ready ? failed : null} />
+                    <StatCard icon={FiXCircle} tone="neutral" label="Failed" value={results.data ? stats.failed : null} />
                 </div>
                 <div className="col-sm-6 col-xl-3">
-                    <StatCard icon={FiPercent} tone="navy" label="Pass rate" value={ready ? passRate : null} />
+                    <StatCard
+                        icon={FiAward}
+                        label="Average percentage"
+                        value={results.data ? (stats.average != null ? `${stats.average}%` : '—') : null}
+                    />
                 </div>
             </div>
 
-            <section className="cbt-card">
+            <section className="cbt-card" aria-labelledby="results-heading">
+                <h2 id="results-heading" className="visually-hidden">
+                    Results
+                </h2>
                 <div className="filter-bar" role="search">
+                    <div>
+                        <label htmlFor="results-exam" className="visually-hidden">
+                            Examination
+                        </label>
+                        <select
+                            id="results-exam"
+                            className="form-select"
+                            value={examination}
+                            onChange={(e) => chooseExam(e.target.value)}
+                            disabled={exams.loading}
+                        >
+                            <option value="">All examinations</option>
+                            {(exams.data ?? []).map((e) => (
+                                <option key={e.id} value={String(e.id)}>
+                                    {e.title} ({e.year})
+                                </option>
+                            ))}
+                        </select>
+                    </div>
                     <div className="filter-bar__search">
                         <SearchInput
-                            id="result-search"
-                            label="Search results by candidate"
-                            placeholder="Search candidate name…"
+                            id="results-search"
+                            label="Search results"
+                            placeholder="Search by name, file number or email"
                             value={search}
                             onChange={(v) => {
                                 setSearch(v);
@@ -158,104 +226,62 @@ function ResultTable({ slug }) {
                         />
                     </div>
                     <div>
-                        <label htmlFor="filter-result-exam" className="visually-hidden">
-                            Filter by examination
+                        <label htmlFor="results-outcome" className="visually-hidden">
+                            Filter by result
                         </label>
                         <select
-                            id="filter-result-exam"
-                            className="form-select"
-                            value={examination}
-                            onChange={(e) => setParam('examination', e.target.value)}
-                        >
-                            <option value="">All examinations</option>
-                            {exams.map((e) => (
-                                <option key={e.value} value={e.value}>
-                                    {e.label}
-                                </option>
-                            ))}
-                        </select>
-                    </div>
-                    <div>
-                        <label htmlFor="filter-result-outcome" className="visually-hidden">
-                            Filter by outcome
-                        </label>
-                        <select
-                            id="filter-result-outcome"
+                            id="results-outcome"
                             className="form-select"
                             value={outcome}
-                            onChange={(e) => setParam('outcome', e.target.value)}
+                            onChange={(e) => {
+                                setOutcome(e.target.value);
+                                setPage(1);
+                            }}
                         >
-                            <option value="">All outcomes</option>
-                            {OUTCOMES.map((o) => (
-                                <option key={o.value} value={o.value}>
-                                    {o.label}
-                                </option>
-                            ))}
+                            <option value="">Passed and failed</option>
+                            <option value="PASS">Passed</option>
+                            <option value="FAIL">Failed</option>
                         </select>
                     </div>
-                    <button
-                        type="button"
-                        className="btn btn-outline-secondary"
-                        disabled={!search && !examination && !outcome}
-                        onClick={() => {
-                            setSearch('');
-                            setParams({}, { replace: true });
-                        }}
-                    >
-                        <FiRotateCcw aria-hidden="true" className="me-2" />
-                        Reset
-                    </button>
-                    <button type="button" className="btn btn-outline-primary" onClick={reload} disabled={loading}>
-                        <FiRefreshCw aria-hidden="true" className="me-2" />
-                        Refresh
-                    </button>
                 </div>
 
-                {loading && <LoadingSpinner label="Loading results…" />}
-                {error && <ErrorState error={error} onRetry={reload} title="Could not load results" />}
-                {ready && results.length === 0 && (
+                {!examination && (
+                    <p className="card-note">Choose an examination to download its PDF result sheet.</p>
+                )}
+                {selectedExam && (
+                    <p className="card-note">
+                        Showing <strong>{selectedExam.title}</strong>.
+                    </p>
+                )}
+
+                {results.loading && <LoadingSpinner label="Loading results…" />}
+                {results.error && <ErrorState error={results.error} onRetry={results.reload} title="Could not load results" />}
+                {results.data && rows.length === 0 && (
                     <EmptyState
-                        icon={FiAward}
-                        title="No results yet"
-                        message="A result is recorded automatically each time a candidate submits an examination or their time runs out."
+                        icon={FiBarChart2}
+                        title={results.data.length === 0 ? 'No results yet' : 'No matching results'}
+                        message={
+                            results.data.length === 0
+                                ? 'Results appear here as soon as candidates finish their examinations.'
+                                : 'No results match the search or filter.'
+                        }
                     />
                 )}
-                {ready && results.length > 0 && filtered.length === 0 && (
-                    <EmptyState title="No matching results" message="No results match the current search or filters." />
-                )}
-                {ready && filtered.length > 0 && (
+                {rows.length > 0 && (
                     <>
-                        <DataTable caption="Examination results" columns={columns} rows={pageRows} rowKey={(r) => r.id} />
+                        <DataTable caption="Results" columns={columns} rows={pageRows} rowKey={(r) => r.id} />
                         <Pagination
                             page={currentPage}
                             pageSize={PAGE_SIZE}
-                            total={filtered.length}
+                            total={rows.length}
                             onPageChange={setPage}
-                            itemLabel={filtered.length === 1 ? 'result' : 'results'}
+                            itemLabel={rows.length === 1 ? 'result' : 'results'}
                         />
                     </>
                 )}
-                <p className="card-note">
-                    Results are visible to administrators only. Candidates are not shown their score or outcome.
-                </p>
             </section>
         </>
     );
 }
 
-function ResultListPage() {
-    const selection = useSelectedInstitution();
-    return (
-        <>
-            <Breadcrumbs items={[{ label: 'Dashboard', to: routePaths.admin.dashboard }, { label: 'Results' }]} />
-            <PageHeader
-                title="Results"
-                subtitle="Every submitted examination, scored against its pass mark."
-                actions={<InstitutionSelect selection={selection} />}
-            />
-            <InstitutionGate selection={selection}>{(slug) => <ResultTable key={slug} slug={slug} />}</InstitutionGate>
-        </>
-    );
-}
-
-export default ResultListPage;
+export default withInstitution(ResultListPage, 'Loading results…');

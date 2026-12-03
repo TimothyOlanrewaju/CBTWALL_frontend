@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { FiAlertCircle, FiArrowLeft, FiCheckCircle, FiPlayCircle } from 'react-icons/fi';
+import { FiAlertCircle, FiArrowLeft, FiCheckCircle } from 'react-icons/fi';
 
 import { listMyRegistrations, startAttempt } from '../../api/attempts';
 import { normalizeError } from '../../api/client';
@@ -12,28 +12,26 @@ import FormErrorAlert from '../../components/FormErrorAlert';
 import LoadingSpinner from '../../components/LoadingSpinner';
 import PageHeader from '../../components/PageHeader';
 import StatusBadge from '../../components/StatusBadge';
-import { labelFor, NAVIGATION_MODE } from '../../constants/examinations';
 import useApi from '../../hooks/useApi';
 import routePaths from '../../routes/routePaths';
 import { saveExamSession } from '../../utils/examSession';
 import { formatDateTime, formatMinutes } from '../../utils/format';
+import ContinueExamButton from './ContinueExamButton';
 import { activeAttemptOf } from './examAvailability';
 
-/** Rules communicated to the candidate, derived from the backend configuration. */
+/** Rules communicated to the candidate, from the backend's configuration (confirmed 2026-11-30). */
 function rulesFor(exam) {
-    const rules = [
-        `You have ${formatMinutes(exam.duration_minutes)} from the moment you start. The time is kept by the server and keeps running if you close or reload the page.`,
+    const limit = exam.max_violations;
+    return [
+        `You have ${formatMinutes(exam.duration_minutes)} from the moment you start. The time is kept by the server and keeps running even if you close or reload the page.`,
+        'All parts are open from the start. Move freely between questions, answer them in any order, and change or clear an answer at any time until you submit.',
         'Select one answer for each question. An answer counts only once it shows as saved.',
-        exam.navigation_mode === 'SEQUENTIAL'
-            ? 'Parts must be taken in order: finish a part before you can start the next one.'
-            : 'You may move between parts. Starting a part starts its timer.',
-        'Finishing a part is final: you cannot return to a finished part.',
-        'Submitting the examination is final. When the overall time runs out, your attempt is submitted automatically.',
+        'Use "Flag for review" to mark questions you want to come back to. Flags do not affect your score.',
+        `The examination runs in full screen. Leaving it (switching tab or window, minimising, or leaving full screen) is a violation, and you are warned each time. On violation ${limit} your examination ends at once and the answers you have saved are graded.`,
+        'If your window closes or your device fails, sign in again and choose Resume. Resuming counts as one violation, and the timer keeps running meanwhile.',
+        'Submitting is final. When the time runs out, the answers you have saved are graded automatically.',
+        'When your examination ends you see your score and percentage.',
     ];
-    if (exam.parts.some((p) => p.duration_minutes)) {
-        rules.splice(1, 0, 'Some parts have their own time limit. When a part’s time runs out, that part closes.');
-    }
-    return rules;
 }
 
 function Instructions({ registration }) {
@@ -59,7 +57,7 @@ function Instructions({ registration }) {
             navigate(routePaths.candidate.attempt(session.attempt_id), { replace: true });
         } catch (err) {
             const normalized = normalizeError(err);
-            setStartError({ message: normalized.message, status: normalized.status });
+            setStartError({ message: normalized.message, status: normalized.status, code: normalized.code });
             setStarting(false);
         }
     };
@@ -82,8 +80,8 @@ function Instructions({ registration }) {
                                     <dd>{formatMinutes(exam.duration_minutes)}</dd>
                                 </div>
                                 <div>
-                                    <dt>Navigation</dt>
-                                    <dd>{labelFor(NAVIGATION_MODE, exam.navigation_mode)}</dd>
+                                    <dt>Questions</dt>
+                                    <dd>{exam.parts.reduce((sum, p) => sum + (p.question_count || 0), 0)}</dd>
                                 </div>
                                 <div>
                                     <dt>Window</dt>
@@ -100,8 +98,8 @@ function Instructions({ registration }) {
                                     </dd>
                                 </div>
                                 <div>
-                                    <dt>Pass mark</dt>
-                                    <dd>{exam.pass_mark}%</dd>
+                                    <dt>Leaving the exam</dt>
+                                    <dd>Ends the examination on violation {exam.max_violations}</dd>
                                 </div>
                             </dl>
                         </div>
@@ -127,12 +125,6 @@ function Instructions({ registration }) {
                                     ),
                                 },
                                 { key: 'questions', header: 'Questions', render: (p) => p.question_count },
-                                {
-                                    key: 'time',
-                                    header: 'Time limit',
-                                    render: (p) => (p.duration_minutes ? formatMinutes(p.duration_minutes) : 'Overall timer'),
-                                },
-                                { key: 'required', header: 'Required', render: (p) => (p.is_required ? 'Yes' : 'No') },
                             ]}
                         />
                     </section>
@@ -171,10 +163,7 @@ function Instructions({ registration }) {
                         {active ? (
                             <>
                                 <p>Your attempt started {formatDateTime(active.started_at)}. The timer is still running.</p>
-                                <Link to={routePaths.candidate.attempt(active.id)} className="btn btn-primary w-100">
-                                    <FiPlayCircle aria-hidden="true" className="me-2" />
-                                    Resume examination
-                                </Link>
+                                <ContinueExamButton registration={registration} className="btn btn-primary w-100" />
                             </>
                         ) : (
                             <>
@@ -183,6 +172,9 @@ function Instructions({ registration }) {
                                     approval, eligibility and the examination window when you start.
                                 </p>
                                 <FormErrorAlert message={startError?.message} status={startError?.status} />
+                                {startError?.code === 'attempt_already_active' && (
+                                    <p className="small">Reload this page to resume the attempt you already started.</p>
+                                )}
                                 <div className="form-check mb-3">
                                     <input
                                         id="confirm-instructions"

@@ -1,8 +1,13 @@
-import { useCallback, useMemo } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { FiClipboard, FiPlus } from 'react-icons/fi';
+import { FiClipboard, FiKey, FiPlus } from 'react-icons/fi';
 
-import { getCandidate, listRegistrations } from '../../api/candidates';
+import { getCandidate, listRegistrations, resetCandidatePassword } from '../../api/candidates';
+import { normalizeError } from '../../api/client';
+import { can } from '../../auth/access';
+import useAuth from '../../auth/useAuth';
+import ConfirmDialog from '../../components/ConfirmDialog';
+import useToast from '../../components/toast/useToast';
 import ActiveBadge from '../../components/ActiveBadge';
 import Breadcrumbs from '../../components/Breadcrumbs';
 import DataTable from '../../components/DataTable';
@@ -18,6 +23,7 @@ import useApi from '../../hooks/useApi';
 import useSelectedInstitution from '../../hooks/useSelectedInstitution';
 import routePaths from '../../routes/routePaths';
 import { formatDateTime } from '../../utils/format';
+import TemporaryPasswordNotice from './TemporaryPasswordNotice';
 
 function RegistrationsCard({ slug, candidateId }) {
     const { loading, data, error, reload } = useApi(useCallback(() => listRegistrations(slug), [slug]));
@@ -71,7 +77,67 @@ function RegistrationsCard({ slug, candidateId }) {
     );
 }
 
+/** External candidates: issue a new temporary password (only the institution that created the account). */
+function SignInCard({ slug, candidate }) {
+    const toast = useToast();
+    const [confirming, setConfirming] = useState(false);
+    const [busy, setBusy] = useState(false);
+    const [issued, setIssued] = useState(null);
+
+    const reset = async () => {
+        setBusy(true);
+        try {
+            setIssued(await resetCandidatePassword(slug, candidate.id));
+            toast.success('A new temporary password was issued.');
+        } catch (err) {
+            toast.error(normalizeError(err).message);
+        } finally {
+            setBusy(false);
+            setConfirming(false);
+        }
+    };
+
+    return (
+        <section className="cbt-card mb-4">
+            <div className="cbt-card__header">
+                <h2 className="cbt-card__title">Sign-in account</h2>
+                <button type="button" className="btn btn-outline-primary" onClick={() => setConfirming(true)} disabled={busy}>
+                    <FiKey aria-hidden="true" className="me-2" />
+                    Reset password
+                </button>
+            </div>
+            <div className="cbt-card__body">
+                <p className="mb-0">
+                    The candidate signs in with <strong>{candidate.external_profile?.email ?? candidate.user?.email}</strong>.
+                    Resetting issues a new temporary password and unlocks the account; the candidate must choose their own
+                    password at their next sign-in.
+                </p>
+                {issued && (
+                    <div className="mt-3">
+                        <TemporaryPasswordNotice
+                            email={candidate.external_profile?.email}
+                            password={issued.temporary_password}
+                            expiresAt={issued.temporary_password_expires_at}
+                        />
+                    </div>
+                )}
+            </div>
+            <ConfirmDialog
+                open={confirming}
+                title="Reset this candidate's password?"
+                message={<p className="mb-0">Their current password stops working at once.</p>}
+                confirmLabel="Reset password"
+                tone="primary"
+                busy={busy}
+                onConfirm={reset}
+                onCancel={() => !busy && setConfirming(false)}
+            />
+        </section>
+    );
+}
+
 function CandidateDetail({ slug, id }) {
+    const { user } = useAuth();
     const { loading, data: candidate, error, reload } = useApi(useCallback(() => getCandidate(slug, id), [slug, id]));
 
     if (loading) return <LoadingSpinner label="Loading candidate…" />;
@@ -119,6 +185,13 @@ function CandidateDetail({ slug, id }) {
                                     <dt>Date of birth</dt>
                                     <dd>{profile.date_of_birth || '—'}</dd>
                                 </div>
+                                <div>
+                                    <dt>Profession</dt>
+                                    <dd>
+                                        {profile.profession_code || 'Not recorded'}
+                                        {profile.specialty_code ? ` / ${profile.specialty_code}` : ''}
+                                    </dd>
+                                </div>
                                 <div className="detail-list__wide">
                                     <dt>Address</dt>
                                     <dd className="detail-list__prose">{profile.address || '—'}</dd>
@@ -132,6 +205,10 @@ function CandidateDetail({ slug, id }) {
                     </dl>
                 </div>
             </section>
+
+            {candidate.candidate_type === 'EXTERNAL' && can(user, slug, 'candidates.change_candidate') && (
+                <SignInCard slug={slug} candidate={candidate} />
+            )}
 
             {candidate.candidate_type === 'STAFF' && (
                 <section className="cbt-card mb-4">
@@ -169,12 +246,12 @@ function CandidateDetailPage() {
         <>
             <Breadcrumbs
                 items={[
-                    { label: 'Dashboard', to: routePaths.admin.dashboard },
+                    { label: 'Home', to: routePaths.admin.root },
                     { label: 'Candidates', to: routePaths.admin.candidates },
                     { label: 'Candidate' },
                 ]}
             />
-            <InstitutionGate selection={selection}>{(slug) => <CandidateDetail key={slug} slug={slug} id={id} />}</InstitutionGate>
+            <InstitutionGate selection={selection} loadingLabel="Loading candidate…">{(slug) => <CandidateDetail key={slug} slug={slug} id={id} />}</InstitutionGate>
         </>
     );
 }

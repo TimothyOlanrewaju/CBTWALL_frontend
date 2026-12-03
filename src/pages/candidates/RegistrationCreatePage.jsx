@@ -10,7 +10,6 @@ import FormErrorAlert from '../../components/FormErrorAlert';
 import FormField from '../../components/FormField';
 import FormSection from '../../components/FormSection';
 import InstitutionGate from '../../components/InstitutionGate';
-import InstitutionSelect from '../../components/InstitutionSelect';
 import PageHeader from '../../components/PageHeader';
 import useToast from '../../components/toast/useToast';
 import { CANDIDATE_TYPE, candidateName } from '../../constants/candidates';
@@ -25,7 +24,7 @@ function RegistrationForm({ slug, institution }) {
     const [params] = useSearchParams();
 
     const candidatesApi = useApi(useCallback(() => listCandidates(slug), [slug]));
-    const examsApi = useApi(useCallback(() => listExaminations({ institution: institution.id }), [institution.id]));
+    const examsApi = useApi(useCallback(() => listExaminations(slug), [slug]));
 
     const [values, setValues] = useState({ candidate: params.get('candidate') ?? '', examination: '' });
     const [errors, setErrors] = useState({});
@@ -47,10 +46,13 @@ function RegistrationForm({ slug, institution }) {
 
     const examOptions = useMemo(
         () =>
-            (examsApi.data ?? []).map((e) => ({
-                value: String(e.id),
-                label: `${e.title} (${e.year}) — ${labelFor(EXAM_STATUS, e.status)}`,
-            })),
+            (examsApi.data ?? [])
+                // External candidates cannot join staff-only examinations (the backend refuses them).
+                .filter((e) => e.candidate_category !== 'STAFF')
+                .map((e) => ({
+                    value: String(e.id),
+                    label: `${e.title} (${e.year}) — ${labelFor(EXAM_STATUS, e.status)}`,
+                })),
         [examsApi.data],
     );
 
@@ -164,7 +166,7 @@ function RegistrationCreatePage() {
         <>
             <Breadcrumbs
                 items={[
-                    { label: 'Dashboard', to: routePaths.admin.dashboard },
+                    { label: 'Home', to: routePaths.admin.root },
                     { label: 'Candidates', to: routePaths.admin.candidates },
                     { label: 'Registrations', to: routePaths.admin.registrations },
                     { label: 'Register candidate' },
@@ -173,7 +175,6 @@ function RegistrationCreatePage() {
             <PageHeader
                 title="Register External Candidate"
                 subtitle="Register an external (non-staff) candidate for an examination. Staff do not need registering: they are registered automatically from StaffWall when they are eligible."
-                actions={<InstitutionSelect selection={selection} />}
             />
             <InstitutionGate selection={selection}>
                 {(slug, institution) => <RegistrationForm key={slug} slug={slug} institution={institution} />}

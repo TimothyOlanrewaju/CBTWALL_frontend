@@ -4,7 +4,6 @@ import { createExaminationPart, updateExaminationPart } from '../../api/examinat
 import { normalizeError } from '../../api/client';
 import Modal from '../../components/Modal';
 import useToast from '../../components/toast/useToast';
-import useActivePartTypes from '../../hooks/useActivePartTypes';
 import PartFields from './PartFields';
 import { newPartValues, partToFormValues, partToPayload, validatePart } from './examinationForm';
 
@@ -12,9 +11,8 @@ import { newPartValues, partToFormValues, partToPayload, validatePart } from './
  * Add or edit a single ExaminationPart.
  * Render with a `key` so state resets each time it opens.
  */
-function PartFormModal({ examinationId, part, nextOrder, onClose, onSaved }) {
+function PartFormModal({ slug, examinationId, part, nextOrder, onClose, onSaved }) {
     const toast = useToast();
-    const partTypes = useActivePartTypes();
     const isEdit = Boolean(part);
     const [values, setValues] = useState(() => (part ? partToFormValues(part) : newPartValues(nextOrder)));
     const [errors, setErrors] = useState({});
@@ -39,8 +37,8 @@ function PartFormModal({ examinationId, part, nextOrder, onClose, onSaved }) {
         try {
             const payload = partToPayload(values);
             const saved = isEdit
-                ? await updateExaminationPart(part.id, payload)
-                : await createExaminationPart({ ...payload, examination: examinationId });
+                ? await updateExaminationPart(slug, part.id, payload)
+                : await createExaminationPart(slug, { ...payload, examination: examinationId });
             toast.success(isEdit ? `Part "${saved.name}" was updated.` : `Part "${saved.name}" was added.`);
             onSaved(saved);
         } catch (err) {
@@ -85,8 +83,6 @@ function PartFormModal({ examinationId, part, nextOrder, onClose, onSaved }) {
                     onChange={changeField}
                     disabled={submitting}
                     orderRequired
-                    partTypes={partTypes}
-                    currentName={part?.name}
                 />
             </form>
         </Modal>

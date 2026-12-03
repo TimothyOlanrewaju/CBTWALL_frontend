@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { FiLayers, FiPlus, FiTrash2 } from 'react-icons/fi';
+import { FiLayers, FiPlus, FiTrash2, FiUsers } from 'react-icons/fi';
 
 import { normalizeError } from '../../api/client';
 import {
@@ -19,11 +19,13 @@ import FormField from '../../components/FormField';
 import LoadingSpinner from '../../components/LoadingSpinner';
 import Modal from '../../components/Modal';
 import useToast from '../../components/toast/useToast';
+import useCatalogue from '../../hooks/useCatalogue';
 import routePaths from '../../routes/routePaths';
+import AudienceRulesModal from './AudienceRulesModal';
 import PartPicker from './PartPicker';
 import { validateMarksOverride } from './questionForm';
 
-function AssignModal({ question, examParts, onClose, onSaved }) {
+function AssignModal({ slug, question, examParts, onClose, onSaved }) {
     const toast = useToast();
     const [value, setValue] = useState({ examination: '', part: '' });
     const [marks, setMarks] = useState('');
@@ -46,9 +48,9 @@ function AssignModal({ question, examParts, onClose, onSaved }) {
         setFormError(null);
         try {
             // Place the question after the part's existing questions.
-            const existing = await listPartQuestions({ part: value.part });
+            const existing = await listPartQuestions(slug, { part: value.part });
             const order = existing.reduce((max, pq) => Math.max(max, pq.order), 0) + 1;
-            await createPartQuestion({
+            await createPartQuestion(slug, {
                 part: Number(value.part),
                 question: question.id,
                 order,
@@ -125,8 +127,10 @@ function AssignModal({ question, examParts, onClose, onSaved }) {
  * The question's assignments to examination parts (QST-013).
  * assignmentsApi: useApi result for listPartQuestions({ question }) owned by the page.
  */
-function AssignmentsCard({ question, examParts, assignmentsApi }) {
+function AssignmentsCard({ slug, question, examParts, assignmentsApi }) {
     const toast = useToast();
+    const catalogue = useCatalogue(slug);
+    const [audienceFor, setAudienceFor] = useState(null); // { assignment, exam, key }
     const { loading, data, error, reload } = assignmentsApi;
     const [modalKey, setModalKey] = useState(null);
     const [toRemove, setToRemove] = useState(null);
@@ -135,7 +139,7 @@ function AssignmentsCard({ question, examParts, assignmentsApi }) {
     const toggleActive = async (pq) => {
         setBusyId(pq.id);
         try {
-            await updatePartQuestion(pq.id, { is_active: !pq.is_active });
+            await updatePartQuestion(slug, pq.id, { is_active: !pq.is_active });
             toast.success(pq.is_active ? 'Assignment marked inactive.' : 'Assignment marked active.');
             reload();
         } catch (err) {
@@ -148,7 +152,7 @@ function AssignmentsCard({ question, examParts, assignmentsApi }) {
     const handleRemove = async () => {
         setBusyId(toRemove.id);
         try {
-            await deletePartQuestion(toRemove.id);
+            await deletePartQuestion(slug, toRemove.id);
             toast.success('Question removed from the part.');
             reload();
         } catch (err) {
@@ -188,6 +192,22 @@ function AssignmentsCard({ question, examParts, assignmentsApi }) {
             header: 'Marks',
             render: (pq) => pq.marks_override ?? <span className="cell-subtext">Part default</span>,
         },
+        {
+            key: 'audience',
+            header: 'Who receives it',
+            render: (pq) =>
+                (pq.audience_rules ?? []).length === 0 ? (
+                    <span className="cell-subtext">Everyone in the part</span>
+                ) : (
+                    <ul className="list-unstyled mb-0">
+                        {pq.audience_rules.map((r) => (
+                            <li key={r.id} className="cell-subtext">
+                                {r.description}
+                            </li>
+                        ))}
+                    </ul>
+                ),
+        },
         { key: 'is_active', header: 'Status', render: (pq) => <ActiveBadge active={pq.is_active} /> },
         {
             key: 'actions',
@@ -196,6 +216,10 @@ function AssignmentsCard({ question, examParts, assignmentsApi }) {
             className: 'text-end',
             render: (pq) => (
                 <div className="row-actions">
+                    <button type="button" className="btn btn-sm btn-outline-primary" onClick={() => setAudienceFor({ assignment: pq, exam: examParts.partsById.get(pq.part)?.examination, key: `${pq.id}-${Date.now()}` })}>
+                        <FiUsers aria-hidden="true" className="me-1" />
+                        Audience
+                    </button>
                     <button
                         type="button"
                         className="btn btn-sm btn-outline-primary"
@@ -242,13 +266,15 @@ function AssignmentsCard({ question, examParts, assignmentsApi }) {
                 <DataTable caption="Part assignments" columns={columns} rows={data} rowKey={(pq) => pq.id} />
             )}
             <p className="card-note">
-                In fixed-selection examinations, active assignments are the questions candidates receive; in random
-                selection, they form the pool.
+                Each candidate receives questions from the assignments whose audience includes them; with no rules, an
+                assignment reaches everyone in the part. In fixed selection those are taken in order; in random selection
+                they form the pool.
             </p>
 
             {modalKey && (
                 <AssignModal
                     key={modalKey}
+                    slug={slug}
                     question={question}
                     examParts={examParts}
                     onClose={() => setModalKey(null)}
@@ -256,6 +282,18 @@ function AssignmentsCard({ question, examParts, assignmentsApi }) {
                         setModalKey(null);
                         reload();
                     }}
+                />
+            )}
+
+            {audienceFor && (
+                <AudienceRulesModal
+                    key={audienceFor.key}
+                    slug={slug}
+                    assignment={audienceFor.assignment}
+                    exam={audienceFor.exam}
+                    catalogue={catalogue}
+                    onClose={() => setAudienceFor(null)}
+                    onChanged={reload}
                 />
             )}
 

@@ -1,14 +1,15 @@
-import { FiAlertTriangle, FiCheckCircle, FiLoader } from 'react-icons/fi';
+import { FiAlertTriangle, FiCheckCircle, FiFlag, FiLoader, FiXCircle } from 'react-icons/fi';
 
 const letter = (index) => String.fromCharCode(65 + index);
 
 /**
- * One question with its options. `state` is the save state for this question:
- * { server: optionId|null, pending: optionId|null, status: 'idle'|'saving'|'failed'|'error', message }
+ * One question with its options, a "Flag for review" toggle and "Clear answer".
+ * `state`: { server: optionId|null, pending: optionId|null|'clear',
+ *            status: 'idle'|'saving'|'failed'|'error', message, flagged, flagBusy }
  * The answer is shown as recorded only when the backend has confirmed it.
  */
-function QuestionView({ question, index, total, partName, state, onSelect, disabled }) {
-    const selected = state.pending ?? state.server;
+function QuestionView({ question, index, total, partName, state, onSelect, onClear, onToggleFlag, disabled }) {
+    const selected = state.pending === 'clear' ? null : (state.pending ?? state.server);
     const options = [...question.options].sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
     const groupId = `q-${question.question_id}`;
 
@@ -16,7 +17,7 @@ function QuestionView({ question, index, total, partName, state, onSelect, disab
     if (state.status === 'saving') {
         statusLine = (
             <p className="answer-status answer-status--busy">
-                <FiLoader aria-hidden="true" className="spin" /> Saving your answer…
+                <FiLoader aria-hidden="true" className="spin" /> Saving…
             </p>
         );
     } else if (state.status === 'failed') {
@@ -34,7 +35,7 @@ function QuestionView({ question, index, total, partName, state, onSelect, disab
     } else if (state.server != null) {
         statusLine = (
             <p className="answer-status answer-status--ok">
-                <FiCheckCircle aria-hidden="true" /> Answer saved
+                <FiCheckCircle aria-hidden="true" /> Answer saved. You can still change it until you submit.
             </p>
         );
     }
@@ -51,9 +52,7 @@ function QuestionView({ question, index, total, partName, state, onSelect, disab
                 {question.question_text}
             </p>
             <fieldset aria-describedby={`${groupId}-text`}>
-                <legend className="visually-hidden">
-                    Answer options for question {index + 1}
-                </legend>
+                <legend className="visually-hidden">Answer options for question {index + 1}</legend>
                 <div className="answer-options">
                     {options.map((option, i) => {
                         const id = `${groupId}-opt-${option.id}`;
@@ -86,6 +85,27 @@ function QuestionView({ question, index, total, partName, state, onSelect, disab
                     })}
                 </div>
             </fieldset>
+            <div className="question-card__tools">
+                <button
+                    type="button"
+                    className={`btn btn-sm ${state.flagged ? 'btn-warning' : 'btn-outline-secondary'}`}
+                    aria-pressed={Boolean(state.flagged)}
+                    onClick={() => onToggleFlag(question)}
+                    disabled={state.flagBusy}
+                >
+                    <FiFlag aria-hidden="true" className="me-1" />
+                    {state.flagged ? 'Flagged for review' : 'Flag for review'}
+                </button>
+                <button
+                    type="button"
+                    className="btn btn-sm btn-outline-secondary"
+                    onClick={() => onClear(question)}
+                    disabled={disabled || state.server == null}
+                >
+                    <FiXCircle aria-hidden="true" className="me-1" />
+                    Clear answer
+                </button>
+            </div>
             <div aria-live="polite">{statusLine}</div>
         </section>
     );
